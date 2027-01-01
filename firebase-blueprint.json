@@ -1,0 +1,52 @@
+{
+  "entities": {
+    "WorldMeta": {
+      "title": "World Meta", "description": "Index of the gzip-chunked world snapshot (server-only)", "type": "object",
+      "properties": {
+        "chunks": { "type": "integer", "description": "Number of chunk documents" },
+        "bytes": { "type": "integer", "description": "Compressed size" },
+        "savedAt": { "type": "integer", "description": "Epoch ms" },
+        "version": { "type": "integer", "description": "State format version" },
+        "worldgen": { "type": "integer", "description": "World generator version" },
+        "seed": { "type": "integer", "description": "World seed" }
+      },
+      "required": ["chunks", "savedAt", "version", "worldgen", "seed"]
+    },
+    "WorldChunk": {
+      "title": "World Chunk", "description": "Slice of the compressed world state (server-only)", "type": "object",
+      "properties": { "data": { "type": "string", "description": "Bytes (gzip slice)" } },
+      "required": ["data"]
+    },
+    "Player": {
+      "title": "Player Character", "description": "A player's character sheet, keyed by Firebase Auth uid (server-only)", "type": "object",
+      "properties": {
+        "uid": { "type": "string", "description": "Firebase Auth uid", "maxLength": 128 },
+        "name": { "type": "string", "description": "Character name", "maxLength": 12, "pattern": "^[\\u4e00-\\u9fa5A-Za-z0-9_·]{2,12}$" },
+        "bg": { "type": "string", "description": "Background key" },
+        "x": { "type": "integer", "description": "Tile x" },
+        "y": { "type": "integer", "description": "Tile y" },
+        "hp": { "type": "number", "description": "Health 0-100" },
+        "gold": { "type": "number", "description": "Coins" },
+        "worldSeed": { "type": "integer", "description": "Seed of the world the character lives in" }
+      },
+      "required": ["uid", "name", "bg", "x", "y"]
+    },
+    "PlayerName": {
+      "title": "Name Claim", "description": "Unique character-name reservation (server-only)", "type": "object",
+      "properties": { "uid": { "type": "string", "maxLength": 128, "description": "Owner uid" }, "at": { "type": "integer", "description": "Epoch ms" } },
+      "required": ["uid"]
+    },
+    "ServerConfig": {
+      "title": "Server Config", "description": "AI narrator settings incl. API key (server-only)", "type": "object",
+      "properties": { "apiKey": { "type": "string", "description": "Gemini API key" }, "model": { "type": "string", "description": "Model name" } },
+      "required": []
+    }
+  },
+  "firestore": {
+    "/worldState/{docId}": { "schema": "WorldMeta", "description": "World snapshot index" },
+    "/worldChunks/{docId}": { "schema": "WorldChunk", "description": "World snapshot chunks" },
+    "/players/{userId}": { "schema": "Player", "description": "Character sheets" },
+    "/playerNames/{name}": { "schema": "PlayerName", "description": "Unique names" },
+    "/serverConfig/{docId}": { "schema": "ServerConfig", "description": "Server-side configuration" }
+  }
+}

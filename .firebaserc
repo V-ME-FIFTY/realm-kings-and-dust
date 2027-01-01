@@ -1,0 +1,6 @@
+{
+  "projects": {
+    "default": "fleet-structure-qtpdm",
+    "production": "fleet-structure-qtpdm"
+  }
+}

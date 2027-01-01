@@ -1,0 +1,11 @@
+{
+  "apiKey": "AIzaSyB6w3qGvF3l3yJ5-Fvyk5I8rZucaL6K8lU",
+  "appId": "1:192661226952:web:a3d9bcdf1a2384de646cfd",
+  "authDomain": "fleet-structure-qtpdm.firebaseapp.com",
+  "messagingSenderId": "192661226952",
+  "projectId": "fleet-structure-qtpdm",
+  "projectNumber": "192661226952",
+  "storageBucket": "fleet-structure-qtpdm.firebasestorage.app",
+  "version": "2",
+  "firestoreDatabaseId": "realm-db"
+}

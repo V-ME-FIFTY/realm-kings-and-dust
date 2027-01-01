@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>列王与尘土 · 多人中世纪文字冒险</title>
+<meta name="description" content="一个自行运转的中世纪世界：王国征战、商队往来、饥荒与瘟疫，与其他冒险者一同在其中求生。">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E⚜️%3C/text%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Serif+SC:wght@400;600;900&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header id="top">
+  <div class="brand"><span class="sigil">⚜</span><h1>列王与尘土</h1></div>
+  <div class="clock"><span id="clock">—</span><span id="wx"></span></div>
+  <div class="who"><button id="btnSound" class="btn tiny" title="音效开关">🔇</button><span id="online" title="在线冒险者"></span><button id="btnLogin" class="btn small">登录进入</button><span id="userName"></span></div>
+</header>
+
+<main id="app">
+  <section id="left">
+    <div id="log" aria-live="polite"></div>
+    <div id="promptBar" class="hidden"></div>
+    <div id="enc" class="hidden"></div>
+    <div id="quick"></div>
+    <form id="cmdForm" autocomplete="off">
+      <input id="cmd" placeholder="输入指令，如：看、去 某地、市场、制作、产业、结社、交谈 铁匠……" maxlength="300" disabled>
+      <button class="btn" id="sendBtn" disabled>执行</button>
+    </form>
+  </section>
+
+  <section id="right">
+    <div id="mapWrap">
+      <canvas id="map"></canvas>
+      <div id="mapTip" class="hidden"></div>
+      <div id="mapCtl">
+        <button class="btn tiny" id="mZoomIn" title="放大地图">＋</button>
+        <button class="btn tiny" id="mZoomOut" title="缩小地图">－</button>
+        <button class="btn tiny" id="mPol" title="显示疆域">疆域</button>
+        <button class="btn tiny" id="mCenter" title="回到自己">◎</button>
+      </div>
+    </div>
+    <nav id="tabs">
+      <button data-tab="me" id="tabBtnMe" class="on">角色</button>
+      <button data-tab="here" id="tabBtnHere">此地</button>
+      <button data-tab="world" id="tabBtnWorld">天下</button>
+      <button data-tab="chron" id="tabBtnChron">史书</button>
+      <button data-tab="guide" id="tabBtnGuide">指南</button>
+    </nav>
+    <div id="panel">
+      <div id="tab-me" class="tab on"><div class="dim">你还在旁观。点击右上角“登录进入”创建角色，踏入这个世界。<br><br>可以先看看“天下”、“史书”与“指南”，了解诸国局势与生存之道。</div></div>
+      <div id="tab-here" class="tab"></div>
+      <div id="tab-world" class="tab"></div>
+      <div id="tab-chron" class="tab"></div>
+      <div id="tab-guide" class="tab"></div>
+    </div>
+  </section>
+</main>
+
+<div id="landing" class="overlay">
+  <div class="card scroll">
+    <div class="sigil big">⚜</div>
+    <h2>列王与尘土</h2>
+    <p class="lead">这是一个不会围着你转的世界。</p>
+    <p>四个王国与一座自由城邦争夺着这片大陆。庄稼按季节生长，商队沿着道路运送粮食与铁器，强盗在林间设伏，饥荒、瘟疫与战争会在你看不见的地方发生——消息要过上好几天才会传到你的耳朵里。</p>
+    <p>你只是芸芸众生中的一个。你可以经商、护送商队、猎杀怪物、探索废墟，或者只是活下去。其他冒险者也在这个世界里，你们可以结伴、交易、或在酒馆里交换消息。</p>
+    <div id="landingStats"></div>
+    <button id="btnEnter" class="btn big">以 Google 账号进入世界</button>
+    <div id="authHint" class="hint"></div>
+    <button id="btnWatch" class="btn ghost">先旁观一下</button>
+  </div>
+</div>
+
+<div id="create" class="overlay hidden">
+  <div class="card scroll">
+    <h2 id="cTitle">创造你的角色</h2>
+    <div id="cIntro" class="hidden"></div>
+    <label>名字（2-12个字）<input id="cName" maxlength="12" placeholder="例如：埃德蒙"></label>
+    <div class="label" id="cRaceLabel">种族</div>
+    <div id="cRaces"></div>
+    <div class="label">出身</div>
+    <div id="cBgs"></div>
+    <div id="cErr" class="err"></div>
+    <button id="cGo" class="btn big">踏入这个世界</button>
+  </div>
+</div>
+
+<div id="conn" class="hidden">与世界的联系中断了，正在重新连接……</div>
+
+<script type="module" src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,39 @@
+rules_version = '2';
+
+// Assumed Data Model (all documents are written ONLY by the game server via the Admin SDK,
+// which bypasses these rules; browsers never touch Firestore directly — they talk to the
+// game server over an authenticated WebSocket using Firebase Auth ID tokens):
+//   worldState/{main}        -> chunks: int, bytes: int, savedAt: int, version: int, worldgen: int, seed: int
+//   worldChunks/{main_N}     -> data: bytes (gzip slice of the simulated world state)
+//   players/{uid}            -> character sheet: name, bg, x, y, hp, gold, goods, items, skills, contracts, ...
+//   playerNames/{name}       -> uid: string, at: int   (unique character-name claims)
+//   serverConfig/{ai}        -> apiKey: string, model: string   (server secrets)
+// Access Matrix:
+//   worldState, worldChunks  -> get/list/create/update/delete: server only (no client access)
+//   players                  -> get/list/create/update/delete: server only (prevents clients editing gold/stats)
+//   playerNames              -> get/list/create/update/delete: server only (name claims done in a server transaction)
+//   serverConfig             -> get/list/create/update/delete: server only (contains API key)
+//   everything else          -> denied
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /worldState/{docId} {
+      allow read, write: if false;
+    }
+    match /worldChunks/{docId} {
+      allow read, write: if false;
+    }
+    match /players/{userId} {
+      allow read, write: if false;
+    }
+    match /playerNames/{name} {
+      allow read, write: if false;
+    }
+    match /serverConfig/{docId} {
+      allow read, write: if false;
+    }
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
