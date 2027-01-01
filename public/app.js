@@ -2,6 +2,7 @@
 import { createBattle } from './battle.js';
 import { createCompanion } from './companion.js';
 import { createOnboarding } from './onboarding.js';
+import { extractQuickSuggestions, mergeQuickSuggestions } from './quick-suggest.js';
 
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -19,6 +20,7 @@ const S = {
   showPol: true, typingEl: null,
   routePreview: null, lastPosKey: '', catalog: null,
   activeTab: 'me', sideToastTimer: 0,
+  quickSuggest: [], quickSuggestAt: 0,
 };
 
 // ------------------------------------------------------------------ hand-drawn linear SVG icons
@@ -413,6 +415,8 @@ function resetIdentity() {
   S.routePreview = null;
   S.lastPosKey = '';
   S.catalog = null;
+  S.quickSuggest = [];
+  S.quickSuggestAt = 0;
   devUid = null;
   if (standaloneUrl.searchParams.has('dev')) {
     standaloneUrl.searchParams.delete('dev');
@@ -426,6 +430,7 @@ function resetIdentity() {
   renderVitals();
   renderPrompts();
   renderEnc();
+  renderQuick();
   renderRouteCard();
   setBtnText($('#btnLogin'), '登录');
   $('#userName').textContent = '';
@@ -578,6 +583,8 @@ function handle(m) {
       S.inGame = true;
       S.me = null;
       S.routePreview = null;
+      S.quickSuggest = [];
+      S.quickSuggestAt = 0;
       $('#create').classList.add('hidden');
       $('#landing').classList.add('hidden');
       $('#userName').textContent = m.name;
@@ -592,6 +599,10 @@ function handle(m) {
       const posKey = `${m.p.x},${m.p.y}`;
       if (S.lastPosKey && S.lastPosKey !== posKey) {
         S.routePreview = null;
+        if (Date.now() - S.quickSuggestAt > 600) {
+          S.quickSuggest = [];
+          S.quickSuggestAt = 0;
+        }
         renderRouteCard();
       }
       S.lastPosKey = posKey;
@@ -636,6 +647,7 @@ function handle(m) {
     case 'msg':
       clearTyping();
       log(m.k, m.text);
+      noteQuickSuggestions(m.k, m.text);
       sfx(m.k, m.text);
       break;
     case 'typing':
@@ -665,11 +677,168 @@ function handle(m) {
 const logEl = $('#log');
 const lastEntryBtn = $('#lastEntry');
 
+// Only attach quick-action buttons to authoritative system/narrative messages (never player chat).
+const ACTIONABLE_LOG_KINDS = new Set(['sys', 'narr', 'event', 'good', 'err']);
+const FILL_ONLY_VERBS = /^(留言|赌骰|施舍|存入|取出|交易|给|邀请组队|跟随|队聊|社聊|发布)$/;
+
+function extractLogActions(k, text) {
+  if (!ACTIONABLE_LOG_KINDS.has(k) || !text) return [];
+  const actions = [];
+  const seen = new Set();
+  const pushAct = (label, opts) => {
+    const key = `${opts.cmd || ''}|${opts.fill || ''}|${opts.tab || ''}|${opts.disabled ? 1 : 0}`;
+    if (!label || seen.has(key)) return;
+    seen.add(key);
+    actions.push({ label, ...opts });
+  };
+
+  const lines = String(text).split('\n');
+  const head = (lines[0] || '').trim();
+  if (/^【常用指令】/.test(head)) return actions;
+
+  if (/^【.+告示板】/.test(head)) {
+    let anyTaken = false;
+    for (const line of lines.slice(1)) {
+      const m = line.match(/^(\d+)\.\s*(?:\[([^\]]+)\]\s*)?/);
+      if (!m) continue;
+      const idx = m[1];
+      const tag = m[2] ? ` · ${m[2]}` : '';
+      const taken = /（已接）/.test(line);
+      if (taken) anyTaken = true;
+      pushAct(taken ? `#${idx} 已接` : `接受 #${idx}${tag}`, {
+        cmd: `接受 ${idx}`,
+        primary: !taken,
+        disabled: taken,
+      });
+    }
+    if (anyTaken) pushAct('交付委托', { cmd: '交付', primary: true });
+    pushAct('打开委托面板', { tab: 'jobs' });
+    return actions;
+  }
+
+  if (/^【团队委托】/.test(head)) {
+    for (const line of lines) {
+      const m = line.match(/接受团队委托\s+(\d+)/);
+      if (m) pushAct(`接取团队委托 #${m[1]}`, { cmd: `接受团队委托 ${m[1]}`, primary: true });
+    }
+    pushAct('打开委托面板', { tab: 'jobs' });
+    return actions;
+  }
+
+  if (/^【手艺与锻造】/.test(head)) {
+    for (const line of lines.slice(1)) {
+      if (/^用法[:：]/.test(line.trim())) continue;
+      const m = line.match(/^[·•-]?\s*(?:\d+\.\s*)?([^\s（(:：]+)\s*[（(:：]/);
+      if (m) pushAct(`制作 ${m[1]}`, { cmd: `制作 ${m[1]}` });
+    }
+    if (actions.length) return actions;
+  }
+
+  if (head.startsWith('你要怎么做？')) {
+    for (const opt of head.slice('你要怎么做？'.length).split(/\s*\/\s*/)) {
+      const choice = opt.trim();
+      if (choice) pushAct(choice, { cmd: choice, primary: actions.length === 0 });
+    }
+    if (actions.length) return actions;
+  }
+
+  if (text.includes('可另查“团队委托”')) {
+    pushAct('查看团队委托', { tab: 'jobs', primary: true });
+  }
+  for (const m of text.matchAll(/输入“([^“”]{1,20})”/g)) {
+    const raw = m[1].trim();
+    if (!raw) continue;
+    if (raw === '团队委托') {
+      pushAct('查看团队委托', { tab: 'jobs' });
+    } else if (/[<>＜＞]|编号|名字|玩家|内容|钱/.test(raw)) {
+      const parts = raw.split(/\s+/);
+      const prefix = parts.length > 2 ? `${parts[0]} ${parts[1]} ` : `${parts[0]} `;
+      if (parts[0]) pushAct(`${prefix.trim()}…`, { fill: prefix });
+    } else {
+      pushAct(raw, { cmd: raw, primary: actions.length === 0 });
+    }
+  }
+  for (const m of text.matchAll(/输入“[^“”]{1,20}”[^。\n]{0,12}或“([^“”]{1,16})”/g)) {
+    const alt = m[1].trim();
+    if (alt && !/[<>＜＞]/.test(alt)) pushAct(alt, { cmd: alt });
+  }
+
+  const usageLine = lines.find((l) => /^用法[:：]/.test(l.trim()));
+  if (usageLine) {
+    const body = usageLine.trim().replace(/^用法[:：]\s*/, '').split(/　|（|，例如|例[:：]/)[0];
+    for (const part of body.split(/\s*\/\s*/)) {
+      const item = part.trim();
+      if (!item) continue;
+      if (/[<>＜＞\[\]]/.test(item)) {
+        const parts = item.split(/\s+/);
+        const clean = [];
+        for (const tok of parts) {
+          if (/[<>＜＞\[\]]/.test(tok)) break;
+          clean.push(tok);
+        }
+        const prefix = (clean.join(' ') || parts[0] || '').trim();
+        if (prefix) pushAct(`${prefix}…`, { fill: `${prefix} ` });
+      } else if (FILL_ONLY_VERBS.test(item)) {
+        pushAct(`${item}…`, { fill: `${item} ` });
+      } else {
+        pushAct(item, { cmd: item, primary: actions.length === 0 });
+      }
+    }
+  }
+
+  return actions;
+}
+
+function noteQuickSuggestions(k, text) {
+  const next = extractQuickSuggestions(k, text);
+  if (!next.length) return;
+  const now = Date.now();
+  if (S.quickSuggest.length && now - S.quickSuggestAt <= 450) {
+    const merged = [...S.quickSuggest];
+    const seen = new Set(merged.map((s) => `${s.verbId}|${s.cmd || ''}|${s.fill || ''}|${s.tab || ''}`));
+    for (const s of next) {
+      const key = `${s.verbId}|${s.cmd || ''}|${s.fill || ''}|${s.tab || ''}`;
+      if (!seen.has(key)) {
+        seen.add(key);
+        merged.push(s);
+      }
+    }
+    S.quickSuggest = merged;
+  } else {
+    S.quickSuggest = next;
+  }
+  S.quickSuggestAt = now;
+  renderQuick();
+}
+
 function log(k, text) {
   const stick = logEl.scrollHeight - logEl.scrollTop - logEl.clientHeight < 90;
   const d = document.createElement('div');
   d.className = 'm k-' + k;
-  d.textContent = text;
+
+  const body = document.createElement('div');
+  body.className = 'm-text';
+  body.textContent = text;
+  d.appendChild(body);
+
+  const actions = extractLogActions(k, text);
+  if (actions.length) {
+    const bar = document.createElement('div');
+    bar.className = 'log-acts';
+    for (const act of actions) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'btn small' + (act.primary ? ' primary' : '');
+      btn.textContent = act.label;
+      if (act.disabled) btn.disabled = true;
+      else if (act.tab) btn.dataset.tabJump = act.tab;
+      else if (act.fill) btn.dataset.fill = act.fill;
+      else if (act.cmd) btn.dataset.cmd = act.cmd;
+      bar.appendChild(btn);
+    }
+    d.appendChild(bar);
+  }
+
   logEl.appendChild(d);
   while (logEl.children.length > 500) logEl.removeChild(logEl.firstChild);
   if (stick || k === 'you') {
@@ -694,6 +863,11 @@ lastEntryBtn.addEventListener('click', () => {
 $('#clearLog').addEventListener('click', () => {
   logEl.innerHTML = '';
   lastEntryBtn.hidden = true;
+  if (S.quickSuggest.length) {
+    S.quickSuggest = [];
+    S.quickSuggestAt = 0;
+    renderQuick();
+  }
 });
 
 function clearTyping() {
@@ -716,6 +890,11 @@ function doCmd(text) {
   if (!S.inGame) {
     if (!S.user) $('#landing').classList.remove('hidden');
     return;
+  }
+  if (S.quickSuggest.length) {
+    S.quickSuggest = [];
+    S.quickSuggestAt = 0;
+    renderQuick();
   }
   log('you', '› ' + text);
   send({ t: 'cmd', text });
@@ -1065,12 +1244,30 @@ function renderQuick() {
     }
   }
 
-  const key = btns.map((b) => `${b.label}:${b.cmd || b.tab}:${b.cls}`).join('|');
+  const finalBtns = mergeQuickSuggestions(btns, S.quickSuggest, p);
+  const key = finalBtns.map((b) => `${b.label}:${b.cmd || ''}:${b.fill || ''}:${b.tab || ''}:${b.cls}:${b.highlighted ? 1 : 0}:${b.temp ? 1 : 0}`).join('|');
   if (el.dataset.key === key) return;
+  const logPinned = logEl.scrollHeight - logEl.scrollTop - logEl.clientHeight < 90;
   el.dataset.key = key;
-  el.innerHTML = btns.map((b) => b.tab
-    ? `<button class="btn${b.cls ? ' ' + b.cls : ''}" data-tab-jump="${esc(b.tab)}">${esc(b.label)}</button>`
-    : `<button class="btn${b.cls ? ' ' + b.cls : ''}" data-cmd="${esc(b.cmd)}">${esc(b.label)}</button>`).join('');
+  el.innerHTML = finalBtns.map((b) => {
+    const cls = ['btn', b.cls, b.highlighted ? 'ctx-hi' : '', b.temp ? 'ctx-temp' : ''].filter(Boolean).join(' ');
+    const actionAttr = b.tab
+      ? `data-tab-jump="${esc(b.tab)}"`
+      : b.fill
+        ? `data-fill="${esc(b.fill)}"`
+        : `data-cmd="${esc(b.cmd)}"`;
+    const metaAttr = (b.highlighted ? ' data-quick-hi="1"' : '')
+      + (b.temp ? ' data-quick-temp="1" title="根据当前对话/提示临时添加"' : (b.highlighted ? ' title="当前对话/提示推荐操作"' : ''));
+    return `<button type="button" class="${cls}" ${actionAttr}${metaAttr}>${esc(b.label)}</button>`;
+  }).join('');
+
+  if (el.querySelector('.ctx-hi') && el.scrollHeight > el.clientHeight + 2) {
+    el.scrollTop = 0;
+  }
+  if (logPinned) {
+    logEl.scrollTop = logEl.scrollHeight;
+    lastEntryBtn.hidden = true;
+  }
 }
 
 // ------------------------------------------------------------------ market & shop catalog modal (#sheet)

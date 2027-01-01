@@ -540,6 +540,19 @@ button {
   animation: logIn 0.24s var(--ease);
 }
 
+#log .m-text {
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+#log .log-acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+  white-space: normal;
+}
+
 @keyframes logIn {
   from { opacity: 0; transform: translateY(4px); }
   to { opacity: 1; transform: none; }
@@ -711,6 +724,61 @@ button {
   border-color: var(--gold);
   color: var(--gold2);
   background: linear-gradient(180deg, rgba(225, 187, 118, 0.18), rgba(33, 51, 54, 0.92));
+}
+
+#quick .btn.ctx-hi {
+  position: relative;
+  border-color: var(--gold2);
+  color: #121c1d;
+  font-weight: 700;
+  background: linear-gradient(180deg, #f5dea4, #d4a657);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 250, 232, 0.65),
+    0 0 0 2px rgba(244, 220, 165, 0.34),
+    0 0 16px rgba(225, 187, 118, 0.36);
+  animation: quickHighlightIn 0.28s var(--ease), quickHighlightGlow 2.4s ease-in-out 0.28s infinite;
+}
+
+#quick .btn.ctx-hi:hover:not(:disabled) {
+  background: linear-gradient(180deg, #fae8ba, #dfb464);
+  border-color: #fff4d6;
+  color: #0d1617;
+}
+
+#quick .btn.ctx-hi.ctx-temp {
+  border-style: solid;
+  padding-left: 12px;
+}
+
+#quick .btn.ctx-hi.ctx-temp::before {
+  content: '✦';
+  font-size: 11px;
+  line-height: 1;
+  color: rgba(18, 28, 29, 0.78);
+}
+
+@keyframes quickHighlightIn {
+  from {
+    opacity: 0.72;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes quickHighlightGlow {
+  0%, 100% {
+    box-shadow:
+      inset 0 1px 0 rgba(255, 250, 232, 0.65),
+      0 0 0 2px rgba(244, 220, 165, 0.34),
+      0 0 14px rgba(225, 187, 118, 0.32);
+  }
+  50% {
+    box-shadow:
+      inset 0 1px 0 rgba(255, 250, 232, 0.75),
+      0 0 0 2.5px rgba(244, 220, 165, 0.52),
+      0 0 20px rgba(244, 220, 165, 0.48);
+  }
 }
 
 /* Command Input Form */
@@ -2187,6 +2255,10 @@ dialog#sheet header h2 {
     min-height: 40px;
     padding: 7px 12px;
     font-size: 14.5px;
+  }
+
+  #quick .btn.ctx-hi {
+    order: -1;
   }
 
   #cmdForm {
