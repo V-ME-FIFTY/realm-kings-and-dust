@@ -2,91 +2,196 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#101b1d">
 <title>列王与尘土 · 多人中世纪文字冒险</title>
-<meta name="description" content="一个自行运转的中世纪世界：王国征战、商队往来、饥荒与瘟疫，与其他冒险者一同在其中求生。">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E⚜️%3C/text%3E%3C/svg%3E">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Noto+Serif+SC:wght@400;600;900&display=swap" rel="stylesheet">
+<meta name="description" content="踏入自己演化的中世纪大陆。与友人组队，接取委托，投掷骰子，一同穿越战乱与荒野。">
+<link rel="icon" href="art/crest.svg" type="image/svg+xml">
 <link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="battle.css">
+<link rel="stylesheet" href="companion.css">
 </head>
-<body>
+<body data-screen="journey">
 <header id="top">
-  <div class="brand"><span class="sigil">⚜</span><h1>列王与尘土</h1></div>
-  <div class="clock"><span id="clock">—</span><span id="wx"></span></div>
-  <div class="who"><button id="btnSound" class="btn tiny" title="音效开关">🔇</button><span id="online" title="在线冒险者"></span><button id="btnLogin" class="btn small">登录进入</button><span id="userName"></span></div>
+  <div class="brand"><img src="art/crest.svg" alt=""><h1>列王与尘土</h1></div>
+  <div class="clock"><span id="clock"></span><span id="wx"></span></div>
+  <div class="who">
+    <span id="online" title="在线冒险者"></span>
+    <button id="btnBattle" class="tool" data-icon="swords" disabled>战斗</button>
+    <button id="btnCompanion" class="tool" data-icon="paw" disabled>伙伴</button>
+    <button id="btnSound" class="tool square" aria-label="开启音效"></button>
+    <span id="userName"></span>
+    <button id="btnLogin" class="tool" data-icon="exit">登录</button>
+  </div>
 </header>
 
 <main id="app">
-  <section id="left">
-    <div id="log" aria-live="polite"></div>
+  <section id="left" aria-label="旅途">
+    <div id="scene">
+      <div class="scenery" aria-hidden="true"></div>
+      <div class="sceneInfo">
+        <h2 id="place">列国风云</h2>
+        <div id="region">旁观天下</div>
+      </div>
+      <button id="look" class="tool" data-cmd="看" data-icon="eye" hidden>环顾四周</button>
+    </div>
+    <div id="vitals" hidden></div>
+    <div id="journal">
+      <div class="journalHead">
+        <h2 data-icon="book">旅途见闻</h2>
+        <button id="lastEntry" class="textButton" data-icon="down" hidden>最新消息</button>
+        <button id="clearLog" class="tool square" title="清空当前见闻" aria-label="清空当前见闻" data-icon="broom"></button>
+      </div>
+      <div id="log" role="log" aria-live="polite" aria-label="旅途见闻" tabindex="0"></div>
+    </div>
     <div id="promptBar" class="hidden"></div>
     <div id="enc" class="hidden"></div>
-    <div id="quick"></div>
+    <div id="quick" aria-label="当前可选行动"></div>
     <form id="cmdForm" autocomplete="off">
-      <input id="cmd" placeholder="输入指令，如：看、去 某地、市场、制作、产业、结社、交谈 铁匠……" maxlength="300" disabled>
-      <button class="btn" id="sendBtn" disabled>执行</button>
+      <button id="commands" type="button" class="tool square" data-tab-jump="guide" title="玩法指南" aria-label="玩法指南" data-icon="guide"></button>
+      <input id="cmd" aria-label="输入指令" placeholder="输入指令，例如「看」或「打听」" maxlength="300" disabled>
+      <button class="btn primary" id="sendBtn" data-icon="send" disabled>执行</button>
     </form>
   </section>
 
-  <section id="right">
-    <div id="mapWrap">
-      <canvas id="map"></canvas>
-      <div id="mapTip" class="hidden"></div>
-      <div id="mapCtl">
-        <button class="btn tiny" id="mZoomIn" title="放大地图">＋</button>
-        <button class="btn tiny" id="mZoomOut" title="缩小地图">－</button>
-        <button class="btn tiny" id="mPol" title="显示疆域">疆域</button>
-        <button class="btn tiny" id="mCenter" title="回到自己">◎</button>
+  <section id="right" aria-label="地图与旅人手册">
+    <div id="atlas">
+      <div id="mapWrap">
+        <canvas id="map" aria-label="大陆地图，可拖动与缩放。使用附近地点列表前往已知地点。"></canvas>
+        <div id="mapTip" class="hidden"></div>
+        <div id="mapCtl">
+          <button class="mapBtn" id="mZoomIn" aria-label="放大地图" title="放大地图" data-icon="plus"></button>
+          <button class="mapBtn" id="mZoomOut" aria-label="缩小地图" title="缩小地图" data-icon="minus"></button>
+          <button class="mapBtn" id="mCenter" aria-label="定位角色" title="定位角色" data-icon="target"></button>
+          <button class="mapBtn" id="mPol" aria-label="显示疆域" title="显示疆域" data-icon="layers" aria-pressed="true"></button>
+        </div>
+        <button id="mNear" class="mapBtn" data-tab-jump="routes" data-icon="compass">附近地点</button>
+        <button id="mExpand" class="mapBtn" aria-label="展开地图" title="展开地图" data-icon="expand"></button>
       </div>
     </div>
-    <nav id="tabs">
-      <button data-tab="me" id="tabBtnMe" class="on">角色</button>
-      <button data-tab="here" id="tabBtnHere">此地</button>
-      <button data-tab="world" id="tabBtnWorld">天下</button>
-      <button data-tab="chron" id="tabBtnChron">史书</button>
-      <button data-tab="guide" id="tabBtnGuide">指南</button>
+    <nav id="tabs" aria-label="旅人手册">
+      <button class="mobileOnly" data-tab="journey" data-icon="book">旅途</button>
+      <button class="mobileOnly" data-tab="routes" data-icon="map">地图</button>
+      <button data-tab="me" id="tabBtnMe" data-icon="person" class="on">角色</button>
+      <button class="desktopOnly" data-tab="here" id="tabBtnHere" data-icon="pin">此地</button>
+      <button data-tab="party" id="tabBtnParty" data-icon="group">队伍</button>
+      <button data-tab="jobs" id="tabBtnJobs" data-icon="scroll">委托</button>
+      <button class="desktopOnly" data-tab="world" id="tabBtnWorld" data-icon="world">天下</button>
+      <button class="desktopOnly" data-tab="guide" id="tabBtnGuide" data-icon="guide">指南</button>
+      <button class="mobileOnly" data-tab="more" data-icon="more">更多</button>
     </nav>
-    <div id="panel">
-      <div id="tab-me" class="tab on"><div class="dim">你还在旁观。点击右上角“登录进入”创建角色，踏入这个世界。<br><br>可以先看看“天下”、“史书”与“指南”，了解诸国局势与生存之道。</div></div>
+    <div id="panel" tabindex="0">
+      <div id="tab-me" class="tab on"><div class="dim">登录后可查看角色、装备和家业。</div></div>
       <div id="tab-here" class="tab"></div>
+      <div id="tab-party" class="tab"></div>
+      <div id="tab-jobs" class="tab"></div>
+      <div id="tab-routes" class="tab"></div>
       <div id="tab-world" class="tab"></div>
       <div id="tab-chron" class="tab"></div>
-      <div id="tab-guide" class="tab"></div>
+      <div id="tab-guide" class="tab">
+        <button id="replayOnboarding" class="btn" data-icon="book" hidden>重看新手引导</button>
+        <div id="guideText"></div>
+      </div>
+      <div id="tab-more" class="tab">
+        <div class="menuGrid">
+          <button class="btn" data-tab-jump="here" data-icon="pin">此地</button>
+          <button class="btn" data-tab-jump="world" data-icon="world">天下</button>
+          <button class="btn" data-tab-jump="chron" data-icon="book">史书</button>
+          <button class="btn" data-tab-jump="guide" data-icon="guide">指南</button>
+        </div>
+        <div id="mobileTime"></div>
+      </div>
     </div>
+    <div id="sideFeedback" role="status" hidden></div>
   </section>
 </main>
 
-<div id="landing" class="overlay">
-  <div class="card scroll">
-    <div class="sigil big">⚜</div>
-    <h2>列王与尘土</h2>
-    <p class="lead">这是一个不会围着你转的世界。</p>
-    <p>四个王国与一座自由城邦争夺着这片大陆。庄稼按季节生长，商队沿着道路运送粮食与铁器，强盗在林间设伏，饥荒、瘟疫与战争会在你看不见的地方发生——消息要过上好几天才会传到你的耳朵里。</p>
-    <p>你只是芸芸众生中的一个。你可以经商、护送商队、猎杀怪物、探索废墟，或者只是活下去。其他冒险者也在这个世界里，你们可以结伴、交易、或在酒馆里交换消息。</p>
-    <div id="landingStats"></div>
-    <button id="btnEnter" class="btn big">以 Google 账号进入世界</button>
-    <div id="authHint" class="hint"></div>
-    <button id="btnWatch" class="btn ghost">先旁观一下</button>
+<div id="landing" class="overlay" role="dialog" aria-labelledby="landingTitle" aria-modal="true">
+  <div class="welcome">
+    <div class="coverSeal"><span></span><img src="art/crest.svg" alt=""><span></span></div>
+    <h2 id="landingTitle">列王与尘土</h2>
+    <p>诸王争夺王冠，旅人自选前程。</p>
+    <div class="entry" id="entry">
+      <label id="slotLabel" for="localSlot" hidden>本地存档</label>
+      <select id="localSlot" aria-label="选择本地存档" hidden></select>
+      <button id="btnEnter" class="btn primary big" disabled>正在连接世界…</button>
+      <button id="btnWatch" class="btn ghost big" data-icon="eye">旁观天下</button>
+      <div id="authHint" class="hint" role="status"></div>
+    </div>
+  </div>
+  <div id="landingStats"></div>
+</div>
+
+<div id="create" class="overlay hidden" role="dialog" aria-labelledby="cTitle" aria-modal="true">
+  <div class="creation">
+    <div class="kit" aria-hidden="true"></div>
+    <form id="creationForm" autocomplete="off">
+      <div class="creationHead">
+        <h2 id="cTitle">创建角色</h2>
+        <button type="button" class="tool square" id="cBack" data-icon="close" aria-label="返回首页" title="返回首页"></button>
+      </div>
+      <div id="cIntro" class="hidden"></div>
+      <label class="label" for="cName">名字</label>
+      <div class="nameField">
+        <input id="cName" maxlength="12" placeholder="2–12 个汉字、字母或数字" required>
+        <button type="button" id="cRoll" class="tool" data-icon="die" title="随机取名">随机</button>
+      </div>
+      <div class="label" id="cRaceLabel">种族</div>
+      <div id="cRaces" class="choices" role="group" aria-labelledby="cRaceLabel"></div>
+      <div id="raceDetails" class="details"></div>
+      <div class="label" id="cBgLabel">职业出身</div>
+      <div id="cBgs" class="choices" role="group" aria-labelledby="cBgLabel"></div>
+      <div id="bgDetails" class="details"></div>
+      <div class="creationFoot">
+        <div id="cErr" class="err" role="alert"></div>
+        <button id="cGo" class="btn primary big" type="submit">踏入世界</button>
+      </div>
+    </form>
   </div>
 </div>
 
-<div id="create" class="overlay hidden">
-  <div class="card scroll">
-    <h2 id="cTitle">创造你的角色</h2>
-    <div id="cIntro" class="hidden"></div>
-    <label>名字（2-12个字）<input id="cName" maxlength="12" placeholder="例如：埃德蒙"></label>
-    <div class="label" id="cRaceLabel">种族</div>
-    <div id="cRaces"></div>
-    <div class="label">出身</div>
-    <div id="cBgs"></div>
-    <div id="cErr" class="err"></div>
-    <button id="cGo" class="btn big">踏入这个世界</button>
+<dialog id="onboarding" aria-labelledby="onboardingTitle">
+  <header>
+    <div class="introBar">
+      <img src="art/crest.svg" alt="">
+      新手引导 <span id="onboardingProgress"></span>
+      <button id="onboardingSkip" class="tool">跳过</button>
+    </div>
+    <h2 id="onboardingTitle" tabindex="-1" autofocus></h2>
+  </header>
+  <div class="introPages">
+    <section data-title="先在城镇立足">
+      <p>你在<strong id="onboardingPlace"></strong>落脚。商队运粮，诸国交战，城里的物价和差事也跟着变。</p>
+      <p data-icon="eye">在城镇点<strong>打听</strong>，听听当地的消息。行动结果都记在<strong>旅途见闻</strong>里。</p>
+      <p data-icon="scroll">打开<strong>委托</strong>，在<strong>本地告示板</strong>挑一份来得及交差的活，赚第一笔钱。</p>
+    </section>
+    <section data-title="备好口粮再上路" hidden>
+      <p data-icon="map">点地图上的目的地先<strong>估程</strong>。看清所需口粮，再点<strong>立即出发</strong>。</p>
+      <p data-icon="person">缺粮赶路会损失生命。饿了点<strong>吃</strong>，累了先<strong>休息</strong>，进城可到市场补给。</p>
+      <p data-icon="group">在<strong>队伍</strong>里邀请好友，会合后一起接团队委托。记得看人数和出身要求。</p>
+    </section>
+    <section data-title="认识你的伙伴" hidden>
+      <p>点顶栏<strong>伙伴</strong>可改名，也能问「我现在该做什么？」<strong>不填密钥也能提问、游玩。</strong></p>
+      <p data-icon="guide">想用自己的 AI？点<strong>接入 API 密钥</strong>，选服务商，粘贴对应的密钥，再点<strong>启用个人密钥</strong>。可按需测试连接。</p>
+      <p class="introNote">个人密钥仅存于当前标签页内存。使用它测试或提问时，游戏服务器会转发请求，服务商可能收费。</p>
+    </section>
   </div>
-</div>
+  <footer>
+    <span class="introNote">可在「指南」重看</span>
+    <button id="onboardingBack" class="btn ghost" hidden>上一步</button>
+    <button id="onboardingNext" class="btn primary">下一步</button>
+    <button id="onboardingApi" class="btn" hidden>接入 API 密钥</button>
+    <button id="onboardingFinish" class="btn primary" hidden>直接开始</button>
+  </footer>
+</dialog>
 
-<div id="conn" class="hidden">与世界的联系中断了，正在重新连接……</div>
+<dialog id="sheet" aria-labelledby="sheetTitle">
+  <header><h2 id="sheetTitle"></h2><button class="tool square" id="closeSheet" aria-label="关闭" data-icon="close"></button></header>
+  <div id="sheetBody"></div>
+</dialog>
+<div id="battleRoot"></div>
+<div id="companionRoot"></div>
+<div id="conn" role="alert" class="hidden">与世界的联系中断，正在重新连接…</div>
 
 <script type="module" src="app.js"></script>
 </body>

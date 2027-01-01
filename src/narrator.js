@@ -43,7 +43,7 @@ class Narrator {
     return !!this.apiKey && this.failures < 20;
   }
 
-  async llm(system, prompt, { json = false, maxTokens = 400, temperature = 0.9 } = {}) {
+  async llm(system, prompt, { json = false, maxTokens = 400, temperature = 0.9, signal } = {}) {
     if (!this.enabled) return null;
     const now = Date.now();
     this.calls = this.calls.filter((t) => now - t < 60000);
@@ -56,14 +56,17 @@ class Narrator {
     });
     const models = [...new Set([this.model, this.fallback].filter(Boolean))];
     for (let i = 0; i < models.length; i++) {
+      if (signal?.aborted) return null;
       const ctrl = new AbortController(); const to = setTimeout(() => ctrl.abort(), 20000);
       try {
         const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${models[i]}:generateContent`, {
-          method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': this.apiKey }, body, signal: ctrl.signal,
+          method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': this.apiKey }, body,
+          redirect: 'error', signal: signal ? AbortSignal.any([signal, ctrl.signal]) : ctrl.signal,
         });
         if (!res.ok) {
-          const errText = (await res.text()).slice(0, 200);
-          console.error('LLM HTTP', models[i], res.status, errText);
+          // Upstream error bodies may echo user input or credentials.
+          await res.body?.cancel();
+          console.error('LLM HTTP', models[i], res.status);
           if ((res.status === 404 || res.status === 429 || res.status >= 500) && i + 1 < models.length) continue; // try the fallback model
           this.failures++; this.failAt = Date.now(); return null;
         }
@@ -72,8 +75,9 @@ class Narrator {
         this.failures = 0;
         if (json) { try { return JSON.parse(text.replace(/^```(?:json)?\s*|\s*```$/g, '')); } catch { return null; } }
         return text.trim();
-      } catch (e) {
-        console.error('LLM error', models[i], e.message);
+      } catch {
+        if (signal?.aborted) return null;
+        console.error('LLM error', models[i]);
         if (i + 1 < models.length) continue;
         this.failures++; this.failAt = Date.now(); return null;
       } finally { clearTimeout(to); }

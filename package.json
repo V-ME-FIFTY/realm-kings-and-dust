@@ -5,7 +5,8 @@
   "description": "列王与尘土 —— 多人在线中世纪奇幻文字冒险",
   "main": "server.js",
   "scripts": {
-    "start": "node server.js"
+    "start": "node server.js",
+    "test": "node --test"
   },
   "engines": {
     "node": ">=22"

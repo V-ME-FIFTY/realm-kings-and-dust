@@ -121,6 +121,7 @@ const ACTIVITIES = {
     const a = this.d20(p);
     const b = die(20);
     const luckyTxt = a.lucky ? '（半身人好运：1点重掷！）' : '';
+    this.send(p.uid, { t: 'roll', label: '酒馆骰戏', nat: a.nat, bonus: 0, total: a.nat, dc: b, ok: a.nat > b, tie: a.nat === b, lucky: a.lucky });
     if (a.nat === b) {
       return this.msg(p.uid, 'dice', `🎲 酒馆骰戏（押注${D.money(bet)}）：你掷出 ${a.nat} 点${luckyTxt}　对　庄家 ${b} 点 —— 平局退注！`);
     }
@@ -233,7 +234,7 @@ const ACTIVITIES = {
     const o = this.playersAt(p.x, p.y, p.uid).find((x) => x.name === targetName);
     if (!o) return this.msg(p.uid, 'err', `${targetName || '对方'}不在这里。`);
     if (w.st.time - (o.bornT || 0) < 5 * D.MIN_PER_DAY) return this.msg(p.uid, 'err', `${o.name}还是初来乍到的新手，油水全无，放过人家吧。`);
-    if (o.leader === p.uid || p.leader === o.uid || (p.guild && p.guild === o.guild)) return this.msg(p.uid, 'err', '不能对自己的同伴下手！');
+    if ((this.partyOf(p) && this.partyOf(p) === this.partyOf(o)) || (p.guild && p.guild === o.guild)) return this.msg(p.uid, 'err', '不能对自己的同伴下手！');
     const now = Date.now();
     if (o._robbedAt && now - o._robbedAt < 180000) return this.msg(p.uid, 'err', `${o.name}刚遭过劫，身上已经没什么可抢的了。`);
     o._robbedAt = now;

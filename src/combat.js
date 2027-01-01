@@ -20,15 +20,29 @@ const C = {
   },
   fmtMod(n) { n = Math.round(n); return n > 0 ? `+${n}` : n < 0 ? `${n}` : ''; },
   // a single skill check against a difficulty: natural 20 always succeeds, natural 1 always fails
-  check(p, bonus, dc, label) {
+  check(p, bonus, dc, label, recipients = [p.uid]) {
     const d = this.d20(p); const total = d.nat + bonus;
     const ok = d.nat === 20 || (d.nat !== 1 && total >= dc);
     const verdict = d.nat === 20 ? '大成功！' : d.nat === 1 ? '大失败！' : ok ? '成功' : '失败';
+    for (const uid of recipients) this.send(uid, { t: 'roll', label, nat: d.nat, bonus, total, dc, ok, lucky: d.lucky });
     return { ok, nat: d.nat, total, line: `🎲 ${label}：${d.nat}${this.fmtMod(bonus)}=${total}　对　难度${dc} —— ${verdict}${d.lucky ? '（半身人的好运：重掷了1点）' : ''}` };
   },
   monsterDef(ref) { return D.MONSTERS[ref.kind] || { name: ref.name, dmg: ref.dmg || 1, flee: ref.flee || 0, beast: !!ref.beast, undead: !!ref.undead, loot: null, rep: 2 }; },
 
+  encounterView(p) {
+    const leader = p.enc ? p : this.players.get(p.leader);
+    const e = leader?.enc;
+    if (!e || (leader !== p && !this.party(leader).includes(p))) return null;
+    const enemy = (e.kind === 'gang' ? this.w.st.gangs : this.w.st.monsters)[e.id]?.name;
+    return { text: e.text, opts: leader === p ? e.opts : [], enemy: enemy || '来敌', leader: leader.name };
+  },
   resolveEncounter(p, choice) {
+    if (p.enc && !p.enc.opts.includes(choice)) return this.msg(p.uid, 'err', '这次遭遇不能这样应对。');
+    const result = this.respondToEncounter(p, choice);
+    if (!result?.rounds) this.notifyParty(this.partyOf(p), null, 'sys', p);
+    return result;
+  },
+  respondToEncounter(p, choice) {
     const w = this.w; const e = p.enc; if (!e) return this.msg(p.uid, 'err', '现在没有遭遇。');
     const ref = e.kind === 'gang' ? w.st.gangs[e.id] : w.st.monsters[e.id];
     p.enc = null;
@@ -38,13 +52,14 @@ const C = {
       if (p.gold < e.toll) { this.msg(p.uid, 'bad', `你掏遍口袋也凑不出${D.money(e.toll)}。强盗们狞笑着围了上来——`); return this.fight(p, e.kind, ref); }
       p.gold -= e.toll; ref.loot += e.toll;
       this.msg(p.uid, 'sys', `你交出了${D.money(e.toll)}。强盗们哄笑着让开了路。`);
+      for (const m of party) if (m !== p) this.msg(m.uid, 'sys', `队长${p.name}交了买路钱，强盗们让开了路。`);
       return;
     }
     if (choice === '谈判' && e.kind === 'gang') {
       const P = party.reduce((a, m) => a + this.power(m), 0);
       const tipsy = p.courageUntil > w.st.time ? -1 : 0;
       const bonus = p.skills.speech * 2 + (P > ref.men * 4.2 ? 3 : 0) + (party.length - 1) + tipsy;
-      const c = this.check(p, bonus, Math.min(30, Math.round(12 + ref.men / 4)), '谈判检定');
+      const c = this.check(p, bonus, Math.min(30, Math.round(12 + ref.men / 4)), '谈判检定', uids);
       this.gainXp(p, 'speech', 3);
       for (const u of uids) this.msg(u, 'combat', c.line);
       if (c.ok) {
@@ -59,7 +74,7 @@ const C = {
       const M = e.kind === 'monster' ? this.monsterDef(ref) : null;
       const bonus = p.skills.survival + (p.equip.mount ? 5 : 0) + (this.race(p).flee || 0) + (p.equip.cloak ? D.ITEMS[p.equip.cloak]?.fleeBonus || 0 : 0) + (this.fortuneFlee ? this.fortuneFlee(p) : 0) - (party.length - 1);
       const dc = 10 + (M ? (M.flee || 0) : Math.round(ref.men / 5));
-      const c = this.check(p, bonus, dc, '逃跑检定');
+      const c = this.check(p, bonus, dc, '逃跑检定', uids);
       this.gainXp(p, 'survival', 2);
       for (const u of uids) this.msg(u, 'combat', c.line);
       if (c.ok) {
@@ -76,6 +91,30 @@ const C = {
     return this.fight(p, e.kind, ref);
   },
 
+  actorCombatBonuses(m, party, M) {
+    const w = this.w;
+    const R = this.race(m);
+    const wep = m.equip.weapon ? D.ITEMS[m.equip.weapon] : {};
+    const tags = [];
+    let bonus = 0;
+    const banes = [].concat(wep.bane || []);
+    if (M && banes.includes('beast') && M.beast) { bonus += 2; tags.push(`${wep.name}克制野兽+2`); }
+    else if (M && banes.includes('big') && M.big) { bonus += 2; tags.push(`${wep.name}克制巨怪+2`); }
+    else if (M && banes.includes('undead') && M.undead) { bonus += 2; tags.push(`${wep.name}克制亡灵+2`); }
+    if (!M && banes.includes('men')) { bonus += 2; tags.push(`${wep.name}克制强盗+2`); }
+    if (R.bow && wep.bowType) { bonus += R.bow; tags.push(`精灵弓术+${R.bow}`); }
+    if (this.fortuneTags) bonus += this.fortuneTags(m, M, tags);
+    if (m.sharp > 0) { bonus += m.sharp; tags.push(`锋刃+${m.sharp}`); m.sharp = 0; }
+    if (m.courageUntil > w.st.time) { bonus += 1; tags.push('酒胆+1'); }
+    if (m.furyUntil > w.st.time) { bonus += 2; tags.push('铁血+2'); }
+    if (m.blessUntil > w.st.time) { bonus += 1; tags.push('祝福+1'); }
+    if (party.length > 1 && m.guild && party.some((o) => o !== m && o.guild === m.guild)) { bonus += 1; tags.push('结社协同+1'); }
+    const rb0 = wep.ranged ? (wep.rangedBonus || 3) : 0;
+    if (rb0) tags.push(`首回合远程+${rb0}`);
+    const critMin = wep.crit || 20;
+    return { bonus, rb0, critMin, tags };
+  },
+
   fight(p, kind, ref, mod = 1) {
     const w = this.w; const party = this.party(p);
     const uids = party.map((m) => m.uid); const names = party.map((m) => m.name).join('、');
@@ -85,59 +124,107 @@ const C = {
     let E0 = Math.max(1, kind === 'gang' ? ref.men * 4.2 : ref.hp * 4);
     if (M && M.night && night) E0 *= M.night;
     const enemyName = ref.name;
-    const R = this.race(p); const wep = p.equip.weapon ? D.ITEMS[p.equip.weapon] : {};
-    // situational bonuses on the leader's roll
-    const tags = []; let bonus = 0;
-    const banes = [].concat(wep.bane || []);
-    if (M && banes.includes('beast') && M.beast) { bonus += 2; tags.push(`${wep.name}克制野兽+2`); }
-    else if (M && banes.includes('big') && M.big) { bonus += 2; tags.push(`${wep.name}克制巨怪+2`); }
-    else if (M && banes.includes('undead') && M.undead) { bonus += 2; tags.push(`${wep.name}克制亡灵+2`); }
-    if (!M && banes.includes('men')) { bonus += 2; tags.push(`${wep.name}克制强盗+2`); }
-    if (R.bow && wep.bowType) { bonus += R.bow; tags.push(`精灵弓术+${R.bow}`); }
-    if (this.fortuneTags) bonus += this.fortuneTags(p, M, tags);
-    if (p.sharp > 0) { bonus += p.sharp; tags.push(`锋刃+${p.sharp}`); p.sharp = 0; }
-    if (p.courageUntil > w.st.time) { bonus += 1; tags.push('酒胆+1'); }
-    if (p.furyUntil > w.st.time) { bonus += 2; tags.push('铁血+2'); }
-    if (p.blessUntil > w.st.time) { bonus += 1; tags.push('祝福+1'); }
-    if (party.length > 1 && p.guild && party.some((m) => m !== p && m.guild === p.guild)) { bonus += 1; tags.push('结社协同+1'); }
-    const rb0 = wep.ranged ? (wep.rangedBonus || 3) : 0;
-    if (rb0) tags.push(`首回合远程+${rb0}`);
-    const critMin = wep.crit || 20;
+
+    const initialAllies = party.map((m) => ({
+      name: m.name,
+      hp: Math.max(0, Math.round(m.hp)),
+      maxHp: this.maxHp(m),
+      bg: D.BACKGROUNDS[m.bg]?.name || '旅人',
+    }));
+
+    const actorInfo = new Map();
+    const tags = [];
+    for (const m of party) {
+      const info = this.actorCombatBonuses(m, party, M);
+      actorInfo.set(m.uid, info);
+      for (const t of info.tags) {
+        const label = party.length > 1 ? `${m.name}:${t}` : t;
+        if (!tags.includes(label)) tags.push(label);
+      }
+    }
+
     const adv0 = clamp(6 * Math.log(P / E0), -12, 12);
     const odds = adv0 >= 6 ? '你方大占优势' : adv0 >= 2 ? '你方略占上风' : adv0 > -2 ? '势均力敌' : adv0 > -6 ? '敌强我弱' : '敌众我寡，凶多吉少';
     const lines = [`⚔ ${names}（战力${Math.round(P)}）对阵 ${enemyName}（战力${Math.round(E0)}）—— ${odds}${tags.length ? '。' + tags.join('，') : ''}`];
+
+    const totalRounds = Math.max(3, party.length);
+    const rounds = [];
+    const acted = new Set();
     let score = 0; const poisoned = [];
-    for (let r = 0; r < 3; r++) {
+
+    for (let r = 0; r < totalRounds; r++) {
+      let actor = null;
+      for (let k = 0; k < party.length; k++) {
+        const cand = party[(r + k) % party.length];
+        if (!cand.dead && cand.hp > 0) { actor = cand; break; }
+      }
+      if (!actor) break;
+
+      const info = actorInfo.get(actor.uid);
+      const firstStrike = !acted.has(actor.uid);
+      acted.add(actor.uid);
+
       const E = Math.max(1, E0 * (1 - clamp(score, 0, 40) / 80)); // a beaten enemy loses heart
       const adv = clamp(6 * Math.log(P / E), -12, 12);
       const pm = adv > 0 ? Math.round(adv) : 0, em = adv < 0 ? Math.round(-adv) : 0;
-      const rb = bonus + (r === 0 ? rb0 : 0);
-      const a = this.d20(p); const b = die(20);
+      const rb = info.bonus + (firstStrike ? info.rb0 : 0);
+      const a = this.d20(actor); const b = die(20);
       const ps = a.nat + pm + rb, es = b + em;
       let margin = ps - es; let note = '';
-      const crit = a.nat >= critMin, fumble = a.nat === 1, ecrit = b === 20, efum = b === 1;
+      const crit = a.nat >= info.critMin, fumble = a.nat === 1, ecrit = b === 20, efum = b === 1;
       if (crit) { margin = Math.max(margin, 0) + 10; note += a.nat === 20 ? '【大成功！】' : '【暴击！】'; }
       if (fumble) { margin = Math.min(margin, 0) - 5; note += '【大失败！】'; }
       if (ecrit && !crit) { margin = Math.min(margin, 0) - 6; note += `【${enemyName}暴击！】`; }
       if (efum && !fumble) { margin = Math.max(margin, 0) + 4; note += `【${enemyName}失手！】`; }
       score += margin;
+
       const ratio = E / P;
+      const dmgMap = new Map();
       for (const m of party) {
+        if (m.dead || m.hp <= 0) { dmgMap.set(m.uid, 0); continue; }
         let d;
         if (margin < 0) d = (5 + die(8) + -margin * 0.5) * clamp(ratio, 0.4, 2) * (M ? M.dmg || 1 : 1) * this.armorCut(m) * (ecrit && !crit ? 1.6 : 1);
         else d = (die(4) - 1) * clamp(ratio, 0.3, 1.5) * this.armorCut(m);
-        if (fumble && m === p) d += irand(2, 6);
-        d = Math.round(d); m.hp -= d;
-        if (M && M.poison && margin < 0 && !m.sick && !m.dead && Math.random() < M.poison) { m.sick = { until: w.st.time + irand(2, 3) * D.MIN_PER_DAY, kind: 'poison' }; poisoned.push(m.name); }
+        if (fumble && m === actor) d += irand(2, 6);
+        d = Math.max(0, Math.round(d));
+        m.hp -= d;
+        dmgMap.set(m.uid, d);
+        if (M && M.poison && margin < 0 && !m.sick && !m.dead && m.hp > 0 && Math.random() < M.poison) {
+          m.sick = { until: w.st.time + irand(2, 3) * D.MIN_PER_DAY, kind: 'poison' };
+          poisoned.push(m.name);
+        }
       }
-      const roll = `🎲 第${r + 1}回合　${p.name} ${a.nat}${this.fmtMod(pm + rb)}=${ps}　对　${enemyName} ${b}${this.fmtMod(em)}=${es}${note}${a.lucky ? '（好运：重掷了1点）' : ''}`;
+
+      const roll = `🎲 第${r + 1}回合　${actor.name} ${a.nat}${this.fmtMod(pm + rb)}=${ps}　对　${enemyName} ${b}${this.fmtMod(em)}=${es}${note}${a.lucky ? '（好运：重掷了1点）' : ''}`;
       const desc = margin >= 0
-        ? `${names}${pick(HIT)}，${enemyName}${margin >= 8 ? '节节败退' : '被逼退了一步'}！`
-        : `${margin <= -8 ? `${enemyName}攻势凶猛，` : ''}${names}${pick(HURT)}。`;
+        ? `${actor.name}${pick(HIT)}，${enemyName}${margin >= 8 ? '节节败退' : '被逼退了一步'}！`
+        : `${margin <= -8 ? `${enemyName}攻势凶猛，` : ''}${party.length > 1 ? `${actor.name}一行` : actor.name}${pick(HURT)}。`;
       lines.push(`${roll}\n${desc}`);
-      if (r >= 1 && Math.abs(score) >= 25) break;
+
+      rounds.push({
+        round: r + 1,
+        actor: actor.name,
+        player: { nat: a.nat, bonus: pm + rb, total: ps, lucky: !!a.lucky },
+        enemy: { nat: b, bonus: em, total: es },
+        margin,
+        score,
+        note,
+        desc,
+        allies: party.map((m) => ({
+          name: m.name,
+          hp: Math.max(0, Math.round(m.hp)),
+          maxHp: this.maxHp(m),
+          damage: dmgMap.get(m.uid) || 0,
+        })),
+      });
+
+      if (r >= Math.max(1, party.length - 1) && Math.abs(score) >= 25) break;
     }
-    if (poisoned.length) lines.push(`${poisoned.join('、')}被毒牙伤到，伤口迅速发黑——中毒了！（用解毒散或草药解毒）`);
+
+    const aftermath = [];
+    const addAftermath = (text) => { aftermath.push(text); lines.push(text); };
+
+    if (poisoned.length) addAftermath(`${poisoned.join('、')}被毒牙伤到，伤口迅速发黑——中毒了！（用解毒散或草药解毒）`);
     const win = score > 0;
     for (const m of party) { this.gainXp(m, 'combat', win ? 8 : 4); m.fatigue = Math.min(100, m.fatigue + 12); }
     const pg = this.playerGuild ? this.playerGuild(p) : null;
@@ -147,23 +234,23 @@ const C = {
         ref.men -= kills; for (const m of party) m.stats.kills += Math.ceil(kills / party.length);
         w.st.slain[ref.id] = [...new Set([...(w.st.slain[ref.id] || []), ...uids])];
         if (this.sysHook) for (const m of party) this.sysHook(m, 'gang', kills);
-        for (const m of party) if (m.feud && m.feud === ref.name) { m.feud = null; this.repS(m, ref.near, 6); lines.push(`${m.name}盯着“${ref.name}”的残兵，想起了先人的血仇——今天，这笔账终于讨回来了。`); }
+        for (const m of party) if (m.feud && m.feud === ref.name) { m.feud = null; this.repS(m, ref.near, 6); addAftermath(`${m.name}盯着“${ref.name}”的残兵，想起了先人的血仇——今天，这笔账终于讨回来了。`); }
         if (ref.men < 3) {
           const loot = D.r2(ref.loot * 0.6); const share = D.r2(loot / party.length);
           for (const m of party) { m.gold += share; this.repS(m, ref.near, 8); }
           if (pg) pg.fame = (pg.fame || 0) + 2;
-          lines.push(`${ref.name}被彻底击溃！${ref.leader}${Math.random() < 0.5 ? '倒在血泊中' : '丢下兵器落荒而逃'}。你们在他们的营地里搜出了${D.money(loot)}赃款（每人分得${D.money(share)}）。`);
+          addAftermath(`${ref.name}被彻底击溃！${ref.leader}${Math.random() < 0.5 ? '倒在血泊中' : '丢下兵器落荒而逃'}。你们在他们的营地里搜出了${D.money(loot)}赃款（每人分得${D.money(share)}）。`);
           w.removeGang(ref, `被${names}剿灭`);
           w.chronicle(`${names}剿灭了强盗团伙“${ref.name}”。`, 2);
           if (this.maybeDropMap) this.maybeDropMap(p, 0.08, '强盗头目的怀里');
-        } else lines.push(`你们砍倒了${kills}个强盗，剩下的人四散逃进了荒野。`);
+        } else addAftermath(`你们砍倒了${kills}个强盗，剩下的人四散逃进了荒野。`);
       } else {
         ref.hp -= Math.max(1, Math.round(ref.hp * clamp(score / 30, 0.4, 1)));
         if (!ref.tmp) w.st.slain[ref.id] = [...new Set([...(w.st.slain[ref.id] || []), ...uids])];
         if (ref.hp <= ref.str * 0.25) {
           const got = this.monsterLoot(p, M);
           for (const m of party) { if (!ref.tmp) this.repS(m, ref.near, M.rep || 4); m.stats.kills++; }
-          lines.push(`${ref.name}倒下了！${got ? `你${got}。` : ''}${M.chronicle ? '这件事一定会传遍四方。' : ''}`);
+          addAftermath(`${ref.name}倒下了！${got ? `你${got}。` : ''}${M.chronicle ? '这件事一定会传遍四方。' : ''}`);
           delete w.st.monsters[ref.id];
           if (!ref.tmp) {
             if (pg) pg.fame = (pg.fame || 0) + (M.chronicle ? 4 : 1);
@@ -172,22 +259,60 @@ const C = {
             if (this.sysHook) for (const m of party) this.sysHook(m, 'slay', 1);
             if (M.chronicle) { w.chronicle(`${names}杀死了${ref.name}！`, 4); if (this.sing) this.sing(names, 'slay', ns ? ns.s.id : null, ref.name); }
           }
-        } else lines.push(`${ref.name}负伤逃走了。`);
+        } else addAftermath(`${ref.name}负伤逃走了。`);
       }
     } else {
-      lines.push(`${party.length > 1 ? '你们' : '你'}不敌${enemyName}……`);
+      addAftermath(`${party.length > 1 ? '你们' : '你'}不敌${enemyName}……`);
     }
-    this.seq(uids, lines, 'combat');
-    setTimeout(() => {
-      for (const m of party) {
-        if (m.dead) continue;
-        if (m.hp <= 0) this.knockout(m, kind === 'gang' ? '你眼前一黑，倒在地上。' : '你被重创倒地，失去了知觉。', kind === 'gang' ? ref : null, kind === 'gang' ? 'gang' : 'monster', ref.name);
-        else if (!win && kind === 'gang') { const lost = D.r2(m.gold * (0.3 + Math.random() * 0.4)); m.gold -= lost; if (w.st.gangs[ref.id]) w.st.gangs[ref.id].loot += lost; this.msg(m.uid, 'bad', `强盗们搜走了你${D.money(lost)}，扬长而去。`); }
-        else if (!win) { m.travel = null; this.msg(m.uid, 'bad', '你拖着伤躯逃离了战场。'); }
-        this.sendState(m);
+
+    const slain = kind === 'monster' && win && ref.hp <= ref.str * 0.25;
+
+    // Synchronously resolve knockouts, robberies, and retreats so party rosters update in the same tick.
+    const postMsgs = [];
+    for (const m of party) {
+      if (m.dead) continue;
+      if (m.hp <= 0) {
+        this.knockout(m, kind === 'gang' ? '你眼前一黑，倒在地上。' : '你被重创倒地，失去了知觉。', kind === 'gang' ? ref : null, kind === 'gang' ? 'gang' : 'monster', ref.name);
+        aftermath.push(m.dead ? `${m.name}伤重不治，倒在了战场上。` : `${m.name}重伤倒地，失去了知觉。`);
+      } else if (!win && kind === 'gang') {
+        const lost = D.r2(m.gold * (0.3 + Math.random() * 0.4));
+        m.gold = D.r2(m.gold - lost);
+        if (w.st.gangs[ref.id]) w.st.gangs[ref.id].loot += lost;
+        aftermath.push(`强盗们搜走了${party.length > 1 ? m.name : '你'}${D.money(lost)}，扬长而去。`);
+        postMsgs.push([m.uid, 'bad', `强盗们搜走了你${D.money(lost)}，扬长而去。`]);
+      } else if (!win) {
+        m.travel = null;
+        if (party.length === 1) aftermath.push('你拖着伤躯逃离了战场。');
+        postMsgs.push([m.uid, 'bad', '你拖着伤躯逃离了战场。']);
       }
-    }, lines.length * 800 + 200);
-    return { win, slain: kind === 'monster' && win && ref.hp <= ref.str * 0.25, delay: lines.length * 800 + 200 };
+    }
+    if (!win && kind !== 'gang' && party.length > 1 && party.some((m) => !m.dead && m.hp > 0)) {
+      aftermath.push('幸存者拖着伤躯逃离了战场。');
+    }
+
+    const battlePacket = {
+      t: 'battle',
+      kind,
+      enemy: { name: enemyName, power: Math.round(E0) },
+      allies: initialAllies,
+      power: Math.round(P),
+      odds,
+      tags,
+      rounds,
+      win,
+      slain,
+      score,
+      aftermath,
+    };
+
+    for (const u of uids) {
+      this.send(u, battlePacket);
+      for (const line of lines) this.msg(u, 'combat', line);
+    }
+    for (const [u, k, text] of postMsgs) this.msg(u, k, text);
+    for (const m of party) this.sendState(m);
+
+    return { win, slain, rounds, delay: 0 };
   },
 
   // spoils of a slain monster go to the party leader; returns a description

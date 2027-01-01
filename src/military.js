@@ -108,7 +108,7 @@ const M = {
       const d = Math.max(Math.abs(a.x - p.x), Math.abs(a.y - p.y));
       this.msg(p.uid, 'good', `你在${f.name}的征兵名册上按了手印，领到一件印着纹章的罩袍。征兵官说：“去找${cmd ? cmd.name : '将军'}的大军报到。”`);
       if (d === 0) this.msg(p.uid, 'sys', '大军就驻扎在城外，你当天就编进了队伍。（输入“军务”查看军情）');
-      else { this.startBusy(p, 'muster', '赶赴大军', clamp(Math.round(d * 1.1), 2, 36), { army: a.id }); this.msg(p.uid, 'sys', `你跟着运粮车出发去追赶大军，大约要${clamp(Math.round(d * 1.1), 2, 36)}个时辰。`); }
+      else this.finishMuster(p, { army: a.id });
       return;
     }
     p.service = { kind: 'garrison', fid, sid: p.sid, since: w.st.time };

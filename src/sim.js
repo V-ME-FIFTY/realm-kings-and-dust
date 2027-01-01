@@ -19,7 +19,7 @@ class World {
   constructor(geo, state) {
     this.geo = geo;
     this.st = state;
-    for (const k of ['notes', 'guilds', 'claims', 'fiefs', 'bounties', 'slain']) if (!state[k]) state[k] = {};
+    for (const k of ['notes', 'guilds', 'claims', 'fiefs', 'bounties', 'slain', 'parties']) if (!state[k]) state[k] = {};
     if (!Array.isArray(state.ballads)) state.ballads = [];
     this.hooks = { local: () => {}, chronicle: () => {}, rumor: () => {} };
     this.edgeTiles = geo.edges.map((e) => new Set(e.path));

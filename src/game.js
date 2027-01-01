@@ -2,6 +2,7 @@
 // Player layer: characters, commands, travel, combat, trade, contracts and multiplayer interaction.
 const D = require('./data');
 const WG = require('./worldgen');
+const travel = require('./travel');
 const { clamp } = require('./sim');
 
 const N = WG.N;
@@ -13,7 +14,8 @@ const RELICS = ['镶银的古酒杯', '褪色的王冠残片', '刻着符文的�
 
 const HELP = `【常用指令】（也可直接点击下方按钮或右侧“指南”面板）
 看 —— 观察四周　　状态 —— 查看角色　　背包 —— 查看物品　　地图 —— 已知地点
-去 <地名> —— 沿路前往（也可点击地图）　　走 <东/南/西/北…> —— 移动一格　　停 —— 停下
+去 <地名> —— 沿路立即前往（也可点击地图）　　走 <东/南/西/北…> —— 移动一格
+遭遇解除后，输入“继续赶路”走完余程，或“停”放弃路线
 市场 / 买 <货物> <数量> / 卖 <货物> <数量>　　商店 / 装备 <物品> / 卸下 <物品>
 制作 [配方] —— 裁绷带、熬药膏、配解毒散、借铁匠炉铸剑编甲　　使用 <磨刀石/药膏/解毒散>
 委托 / 接受 <编号> / 交付 / 放弃 <编号>　　发布 —— 托管赏金发布玩家收购或悬赏契约
@@ -29,7 +31,9 @@ const HELP = `【常用指令】（也可直接点击下方按钮或右侧“指
 使用 <夜视魔药/铁血秘药/古符护石/禁忌秘卷> —— 低魔秘术有奇效，但会招来教会的异端嫌疑（祈祷、施舍可洗刷）
 攻击 <目标>　　遭遇时：战斗 / 逃跑 / 交钱 / 谈判（全 D20 骰检定：20点大成功，1点大失败）
 说 <话> / 喊 <话> / 密 <玩家> <话>　　给 <玩家> <钱|货|物> [数量]
-交易 <玩家> <货或物> [数量] <价钱> —— 对方回“成交”或“拒绝”　　跟随 <玩家> / 离队 / 队伍 / 谁
+交易 <玩家> <货或物> [数量] <价钱> —— 对方回“成交”或“拒绝”
+谁 / 邀请组队 <名字> / 接受组队 / 拒绝组队 / 跟随 <名字> / 会合 / 队伍 / 队聊 <内容> / 离队 / 解散队伍
+团队委托 / 接受团队委托 <编号> / 迎战委托 / 交付团队委托 / 放弃团队委托 —— 职业按出身计算
 结社 [创立|邀请|加入|捐献|拨款|退出] / 社聊 <话> —— 组建佣兵团或商会，共享舆图与作战加成
 参军 [随军|守城] / 军务 / 退伍　　打劫 <玩家>（荒野行凶会被官府通缉） / 赎罪
 家谱 —— 家族历代事迹　　史书 —— 史官编年　　天气
@@ -42,6 +46,7 @@ class Game {
     this.socks = new Map();   // uid -> ws
     this.spectators = new Set();
     this.byName = new Map();  // name -> uid (online)
+    this.indexParties();
     world.hooks = {
       local: (x, y, text, r) => this.onLocal(x, y, text, r),
       chronicle: () => {}, rumor: () => {},
@@ -108,7 +113,7 @@ class Game {
       hp: R.hp, hunger: 20, fatigue: 10, gold: B.gold, goods: { ...B.goods }, items: [], relics: [],
       equip: { weapon: null, armor: null, helmet: null, shield: null, cloak: null, mount: null, relic: null }, skills,
       xp: { combat: 0, trade: 0, speech: 0, survival: 0 }, rep: { s: {}, f: {} },
-      travel: null, busy: null, enc: null, contracts: [], letters: [], escort: null, leader: null,
+      travel: null, busy: null, enc: null, contracts: [], letters: [], escort: null, leader: null, partyPaid: {},
       stats: { kills: 0, deliveries: 0, tiles: 0, deaths: 0 }, known: null, lastSeen: Date.now(),
       age0: irand(R.age[0], R.age[1]), bornT: w.st.time, gen: 1, lineage: [], meritBy: {}, banned: {},
       title: null, knightOf: null, service: null, sick: null, dead: null, feud: null,
@@ -139,6 +144,7 @@ class Game {
     if (!p) { p = data; this.players.set(uid, p); }
     p._online = true; this.byName.set(p.name, uid);
     this.ensureLife(p);
+    this.restoreParty(p);
     this.accrueEstates(p);
     if (p.dead) {
       this.send(uid, { t: 'joined', name: p.name });
@@ -149,7 +155,7 @@ class Game {
     // validate state after world changes while offline
     if (!this.w.passable(p.x, p.y) && this.w.sAt(p.x, p.y) == null) { const s = this.w.geo.settlements[p.home] || this.w.geo.settlements[0]; p.x = s.x; p.y = s.y; }
     p.sid = this.w.sAt(p.x, p.y);
-    p.enc = null; p.leader = null;
+    if (!old) p.enc = null;
     if (p.escort && !this.w.st.caravans[p.escort]) p.escort = null;
     let rejoin = null;
     if (p.service && p.service.kind === 'army') {
@@ -163,6 +169,7 @@ class Game {
     this.syncGuildMap(p);
     this.send(uid, { t: 'joined', name: p.name });
     this.sendFog(p, true);
+    this.notifyPartyPresence(p, true);
     this.msg(uid, intro ? 'narr' : 'sys', intro || `欢迎回来，${p.name}。现在是${this.w.timeStr()}。输入“帮助”或点击右侧“指南”查看玩法。`);
     if (rejoin) this.msg(uid, 'sys', rejoin);
     if ((this.w.st.claims[p.uid] || []).length) this.msg(uid, 'good', `你在商栈有 ${(this.w.st.claims[p.uid] || []).length} 笔待领取的款物！（在城镇输入“领取”）`);
@@ -175,10 +182,10 @@ class Game {
     const p = this.players.get(uid);
     this.socks.delete(uid);
     if (!p) return;
-    for (const f of this.players.values()) if (f.leader === uid) { f.leader = null; this.msg(f.uid, 'sys', `${p.name}下线了，队伍解散。`); }
     for (const o of this.playersAt(p.x, p.y, uid)) this.msg(o.uid, 'sys', `${p.name}找了个地方歇下了。（下线）`);
     if (p.delve && !p.delve.lock) { try { this.delveExit(p, 'leave'); } catch (e) { console.error('delve leave', e); p.delve = null; } }
     p.travel = null; p.enc = null; p._online = false;
+    this.notifyPartyPresence(p, false);
     await this.save(p);
     if (this.socks.has(uid)) return; // reconnected while saving
     this.players.delete(uid); this.byName.delete(p.name);
@@ -208,7 +215,6 @@ class Game {
     const A = this.armorDef(p);
     return (8 + p.skills.combat * 3 + W + H + A * 0.4) * (0.5 + 0.5 * Math.max(0, p.hp) / this.maxHp(p)) * (p.fatigue > 85 ? 0.8 : 1) * (p.hunger > 90 ? 0.8 : 1) * this.ageFactor(p) * (p.sick ? 0.75 : 1);
   }
-  party(p) { return [p, ...[...this.players.values()].filter((f) => f.leader === p.uid && f.x === p.x && f.y === p.y && !f.busy)]; }
   gainXp(p, skill, amt) {
     const fm = this.fortuneXpMul ? this.fortuneXpMul(p, skill) : 1;
     p.xp[skill] = (p.xp[skill] || 0) + amt * (this.race(p).xp || 1) * fm;
@@ -274,13 +280,14 @@ class Game {
       place: this.place(p), faction: S ? w.fName(S.owner) : null, time: w.timeStr(), weather: `${wx.kind} ${wx.temp}°C`, season: w.season,
       busy: p.busy ? { kind: p.busy.label, left: Math.max(0, Math.round((p.busy.until - w.st.time) / 60 * 10) / 10) } : null,
       travel: p.travel ? { dest: p.travel.label, left: p.travel.path.length - 1 - p.travel.i, path: p.travel.path.slice(p.travel.i) } : null,
-      enc: p.enc ? { text: p.enc.text, opts: p.enc.opts } : null, escort: !!p.escort,
+      enc: this.encounterView(p), escort: !!p.escort,
       delve: p.delve ? this.delveSummary(p) : null, heresy: Math.round(p.heresy || 0),
       ruinHere: !!(p.sid != null && w.st.ruins[p.sid]),
       tmaps: this.tmapsSummary ? this.tmapsSummary(p) : [],
       sys: this.sysSummary ? this.sysSummary(p) : null,
       soul: this.soulSummary ? this.soulSummary(p) : null,
       skills: p.skills, load: this.load(p), cap: this.carryCap(p),
+      jobs: S ? this.localContracts(p).map((c, i) => ({ id: i + 1, text: c.text, reward: D.money(c.reward), deadline: w.timeStr(c.deadline), taken: p.contracts.includes(c.id), cmd: `接受 ${c.id}` })) : [],
       contracts: p.contracts.map((cid) => w.st.contracts[cid]).filter(Boolean).map((c, idx) => ({ id: idx + 1, cid: c.id, type: c.type, text: c.text, where: w.sName(c.type === 'courier' ? c.dest : c.sid) })),
       here: {
         npcs: S ? S.npcs.map((n) => w.st.npcs[n]).filter(Boolean).map((n) => ({ name: n.name, title: w.roleTitle(n) })) : [],
@@ -292,7 +299,8 @@ class Game {
         hasSmith: !!(S && S.npcs.some((n) => w.st.npcs[n]?.role === 'smith')),
         hasChurch: !!(S && (sType === 'monastery' || S.npcs.some((n) => w.st.npcs[n]?.role === 'priest'))),
       },
-      party: p.leader ? (this.players.get(p.leader)?.name || null) : null,
+      party: p.leader ? (this.partyOf(p)?.members[0].name || null) : null,
+      partyInfo: this.partyInfo(p), partyJobs: this.partyJobs(p),
       age: this.ageInt(p), gen: p.gen || 1, title: p.title || null, sick: p.sick ? (p.sick.kind === 'poison' ? '中毒' : '染疫') : null, dead: !!p.dead, feud: p.feud || null,
       service: this.serviceSummary(p),
     };
@@ -315,7 +323,8 @@ class Game {
     const wasHungry = p.hunger; const R = this.race(p); const maxHp = R.hp;
     p.gold = D.r2(p.gold);
     p.hunger = clamp(p.hunger + hours * 2.0 * (R.hunger || 1), 0, 100);
-    if (!p.busy || p.busy.kind !== 'rest') p.fatigue = clamp(p.fatigue + hours * (p.travel || p.escort ? 2.2 : 0.6), 0, 100);
+    // Active travel is settled in the command. A saved route means we are stopped.
+    if (!p.busy || p.busy.kind !== 'rest') p.fatigue = clamp(p.fatigue + hours * 0.6, 0, 100);
     if (p.hunger >= 75 && wasHungry < 75) { if (!this.autoEat(p)) this.msg(p.uid, 'bad', '你饿得前胸贴后背，得赶紧弄点吃的。'); }
     if (p.hunger >= 100) { p.hp -= hours * 3; if (Math.random() < hours * 0.5) this.msg(p.uid, 'bad', '饥饿正在吞噬你的体力……'); }
     if (p.hp > maxHp) p.hp = maxHp;
@@ -335,25 +344,9 @@ class Game {
       }
       if (p.busy && w.st.time >= p.busy.until) this.finishBusy(p);
     }
-    // escort: follow the caravan
-    if (p.escort) {
-      const c = w.st.caravans[p.escort];
-      if (c && c.state === 'road' && (c.x !== p.x || c.y !== p.y)) this.moveTo(p, w.tileIdx(c.x, c.y), true);
-    } else if (p.travel && !p.enc && !p.busy && !(p.service && p.service.kind === 'army')) {
-      p.travel.acc += dt;
-      let guard = 0;
-      while (p.travel && guard++ < 20) {
-        const next = p.travel.path[p.travel.i + 1];
-        if (next === undefined) { this.arrive(p); break; }
-        const cost = this.tileMinutes(p, next);
-        if (!isFinite(cost)) { this.msg(p.uid, 'err', '前方无路可走。'); p.travel = null; break; }
-        if (p.travel.acc < cost) break;
-        p.travel.acc -= cost; p.travel.i++;
-        this.moveTo(p, next, false);
-        if (p.enc || !p.travel) break;
-        if (p.travel.i >= p.travel.path.length - 1) { this.arrive(p); break; }
-      }
-    }
+    // Legacy saves can still be midway through an escort or a muster.
+    if (p.escort && !p.busy && !p.enc) travel.escortNow(this, p);
+    if (p.busy?.kind === 'muster') this.finishBusy(p);
     if (this.fortuneStep) this.fortuneStep(p);
     p._dirty = true;
   }
@@ -375,44 +368,53 @@ class Game {
     if (this.load(p) > this.carryCap(p)) h *= 1.8;
     return h * 60;
   }
-  moveTo(p, i, quiet) {
+  moveTo(p, i, quiet, travelers) {
     const w = this.w; const { x, y } = w.xy(i);
-    const oldX = p.x, oldY = p.y;
-    for (const o of this.playersAt(oldX, oldY, p.uid)) if (!quiet) this.msg(o.uid, 'sys', `${p.name}离开了。`);
-    p.x = x; p.y = y; p.stats.tiles++;
-    const prevSid = p.sid; p.sid = w.sAt(x, y);
+    const group = travelers || this.party(p);
+    const final = !p.travel || p.travel.i >= p.travel.path.length - 1;
+    const sid = w.sAt(x, y);
     const b = w.biomeAt(x, y);
-    this.reveal(p, x, y, (b === 'H' || b === 'M') ? 3 : 2);
-    // followers move with their leader
-    for (const f of this.players.values()) {
-      if (f.leader === p.uid && f.x === oldX && f.y === oldY && !f.busy && !f.enc && !f.travel) { this.moveTo(f, i, true); }
+    // Move everyone before checking for encounters. No recursive following,
+    // no per-tile snapshots and no independent ambush rolls for the same party.
+    for (const m of group) {
+      m.x = x; m.y = y; m.sid = sid; m.stats.tiles++; m._dirty = true;
+      this.reveal(m, x, y, (b === 'H' || b === 'M') ? 3 : 2);
     }
-    for (const o of this.playersAt(x, y, p.uid)) { this.msg(o.uid, 'sys', `${p.name}来到了这里。`); if (o.leader !== p.uid && p.leader !== o.uid) this.msg(p.uid, 'sys', `你遇见了${o.name}。`); }
-    if (p.sid != null && p.sid !== prevSid) {
-      const s = w.sGeo(p.sid);
-      const final = !p.travel || p.travel.i >= p.travel.path.length - 1;
-      if (!final) this.msg(p.uid, 'sys', `你经过${s.name}。`);
-      if (s.type === 'ruin') this.msg(p.uid, 'event', `你来到了${s.name}。断壁残垣下，一道石阶通向幽深的地底。（输入“探索”逐层深入，最好先备好火把）`);
-      this.checkLetters(p);
-      this.syncGuildMap(p);
-      if (this.sysHook) this.sysHook(p, 'visit', 1, p.sid);
-      if (final && !p.escort && !(p.service && p.service.kind === 'army')) { this.checkOutlawGate(p); if (!p.busy) this.checkInquisition(p); }
+    if (sid != null) {
+      const s = w.sGeo(sid);
+      for (const m of group) {
+        if (!final) this.msg(m.uid, 'sys', `你经过${s.name}。`);
+        if (s.type === 'ruin') this.msg(m.uid, 'event', `你来到了${s.name}。断壁残垣下，一道石阶通向幽深的地底。（输入“探索”逐层深入，最好先备好火把）`);
+        this.checkLetters(m);
+        this.syncGuildMap(m);
+        if (this.sysHook) this.sysHook(m, 'visit', 1, sid);
+        if (final && !m.escort && !m.service && m.hp > 0) { this.checkOutlawGate(m); if (!m.busy) this.checkInquisition(m); }
+      }
+    } else if (!quiet && !p.escort && !p.service) this.wildEncounters(p, group);
+    if (!quiet && (final || p.enc)) {
+      for (const o of this.playersAt(x, y, p.uid)) if (!group.includes(o)) {
+        this.msg(o.uid, 'sys', `${p.name}${group.length > 1 ? '一行' : ''}来到了这里。`);
+        this.msg(p.uid, 'sys', `你遇见了${o.name}。`);
+      }
     }
-    if (p.sid == null && !p.escort && !(p.service && p.service.kind === 'army')) this.wildEncounters(p);
-    this.sendState(p);
+    if (!travelers) for (const m of group) this.sendState(m);
   }
-  arrive(p) {
+  arrive(p, group = [p]) {
     const label = p.travel ? p.travel.label : '';
     p.travel = null;
-    this.msg(p.uid, 'sys', `你抵达了${label || this.place(p)}。`);
-    this.cmdLook(p);
+    for (const m of group) {
+      if (m.dead || m.busy) continue;
+      this.msg(m.uid, 'sys', `你${m !== p ? '跟随' + p.name : ''}抵达了${label || this.place(m)}。`);
+      this.cmdLook(m, true);
+    }
   }
 
   // ------------------------------------------------------------ encounters
-  wildEncounters(p) {
+  wildEncounters(p, group = this.party(p)) {
     const w = this.w; const night = w.hour < 5 || w.hour >= 21;
-    const partySize = this.party(p).length;
+    const partySize = group.length;
     for (const g of Object.values(w.st.gangs)) {
+      if (p.travel?.passed?.includes(g.id)) continue;
       const d = Math.max(Math.abs(g.x - p.x), Math.abs(g.y - p.y)); if (d > 1) continue;
       const chance = clamp((0.35 + g.men / 40 - p.skills.survival * 0.05 - (partySize - 1) * 0.04 + (night ? 0.1 : 0) - (d === 1 ? 0.15 : 0)) * (this.race(p).sneak || 1) * (this.fortuneSneak ? this.fortuneSneak(p) : 1), 0.05, 0.9);
       if (Math.random() < chance) { this.startEncounter(p, 'gang', g); return; }
@@ -428,9 +430,11 @@ class Game {
       if (Math.max(Math.abs(a.x - p.x), Math.abs(a.y - p.y)) <= 1 && Math.random() < 0.6) this.msg(p.uid, 'event', `一支打着${w.fName(a.faction)}旗帜的军队正在行进，人数约${Math.round(a.size / 50) * 50}，尘土飞扬。`);
     }
     for (const c of Object.values(w.st.caravans)) if (c.x === p.x && c.y === p.y && c.state === 'road') this.msg(p.uid, 'event', `你遇到了${c.master}的商队，驮马背着${D.GOODS[c.good].name}，正前往${w.sName(c.to)}。`);
-    if (w.biomeAt(p.x, p.y) === 'B') { p.fatigue = Math.min(100, p.fatigue + 3); if (Math.random() < 0.2) this.msg(p.uid, 'bad', '脚下的枯萎黑土散发着刺骨寒气，走起来格外耗神。（疲劳+3）'); }
-    if (Math.random() < 0.025) this.smallEvent(p);
-    if (this.rollFortune) this.rollFortune(p, w.geo.road[w.tileIdx(p.x, p.y)] ? 'wild_road' : 'wild_off');
+    for (const m of group) {
+      if (w.biomeAt(m.x, m.y) === 'B' && Math.random() < 0.2) this.msg(m.uid, 'bad', '脚下的枯萎黑土散发着刺骨寒气，走起来格外耗神。（疲劳+3）');
+      if (Math.random() < 0.025) this.smallEvent(m);
+      if (this.rollFortune) this.rollFortune(m, w.geo.road[w.tileIdx(m.x, m.y)] ? 'wild_road' : 'wild_off');
+    }
   }
   smallEvent(p) {
     const w = this.w; const b = w.biomeAt(p.x, p.y);
@@ -459,8 +463,10 @@ class Game {
       opts = ['战斗', '逃跑']; def = '逃跑';
       p.enc = { kind, id: ref.id, text, opts, default: def, expires: w.st.time + 60 };
     }
-    p.travel && (p.travel.acc = 0);
-    for (const m of this.party(p)) { this.msg(m.uid, 'danger', text); if (m !== p) this.msg(m.uid, 'sys', `（由队长${p.name}决定如何应对）`); }
+    for (const m of this.party(p)) {
+      this.msg(m.uid, 'danger', text);
+      if (m !== p) { this.msg(m.uid, 'sys', `（由队长${p.name}决定如何应对）`); this.sendState(m); }
+    }
     this.msg(p.uid, 'sys', `你要怎么做？${opts.join(' / ')}`);
     this.sendState(p);
   }
@@ -475,7 +481,7 @@ class Game {
     this.startEncounter(p, g ? 'gang' : 'monster', g || m);
   }
   autoEat(p) {
-    const food = ['meat', 'fish', 'grain'].find((g) => (p.goods[g] || 0) > 0);
+    const food = travel.takeRation(p);
     if (!food) {
       // no rations: grab a meal at the local inn if there is one and you can pay
       const S = this.S(p);
@@ -485,7 +491,6 @@ class Game {
       }
       return false;
     }
-    p.goods[food]--; p.hunger = Math.max(0, p.hunger - { meat: 45, fish: 40, grain: 35 }[food]);
     this.msg(p.uid, 'sys', `你停下来吃了些${D.GOODS[food].name}。`);
     return true;
   }
@@ -641,6 +646,7 @@ class Game {
     if (p.dead) {
       if (['lineage', 'help', 'who', 'shout', 'chronicle', 'gchat'].includes(verb)) { /* allowed */ } else { this.msg(p.uid, 'err', '你已经死了。请为家族选择一位继承人。'); return this.resendDied(p); }
     }
+    if (verb === 'enlist' && this.partyOf(p)) return this.msg(p.uid, 'err', '请先离队，再单独参军。');
     if (p.service && ['go', 'move', 'work', 'accept', 'explore', 'follow', 'hunt', 'forage', 'tourney', 'rob', 'dig'].includes(verb)) return this.msg(p.uid, 'err', '你正在服役，不能擅离职守。（“退伍”）');
     if (p.delve && p.delve.sid !== p.sid) p.delve = null;
     if (p.delve && !p.enc) {
@@ -649,7 +655,11 @@ class Game {
       else if (['go', 'move', 'follow', 'work', 'hunt', 'forage', 'rest', 'search', 'tourney', 'rob', 'enlist', 'attack', 'craft', 'buy', 'sell', 'gamble', 'audience', 'buyEstate', 'store', 'withdraw', 'accept', 'deliver', 'dig'].includes(verb)) return this.msg(p.uid, 'err', '你还在遗迹深处！先选择下一步行动，或输入“撤离”带着战利品离开。');
     }
     const blockedWhenBusy = ['go', 'move', 'work', 'hunt', 'forage', 'search', 'explore', 'buy', 'sell', 'rest', 'attack', 'deliver', 'accept', 'follow', 'enlist', 'craft', 'tourney', 'rob', 'gamble', 'audience', 'buyEstate', 'store', 'withdraw', 'divine', 'retreat', 'dig'];
-    if (p.enc && !['fight', 'flee', 'pay', 'negotiate', 'say', 'shout', 'tell', 'gchat', 'status', 'inv', 'help', 'who', 'look', 'map', 'party'].includes(verb)) return this.msg(p.uid, 'err', `你正面临危险！（${p.enc.opts.join(' / ')}）`);
+    const encounter = this.encounterView(p);
+    if (encounter && !['say', 'shout', 'tell', 'gchat', 'partyChat', 'status', 'inv', 'help', 'who', 'look', 'map', 'party'].includes(verb)) {
+      if (!p.enc) return this.msg(p.uid, 'err', `正在遭遇危险，由队长${encounter.leader}决定如何应对。`);
+      if (!['fight', 'flee', 'pay', 'negotiate'].includes(verb)) return this.msg(p.uid, 'err', `你正面临危险！（${p.enc.opts.join(' / ')}）`);
+    }
     if (p.busy && blockedWhenBusy.includes(verb)) {
       if (p.busy.kind === 'ko') return this.msg(p.uid, 'err', '你还昏迷着……');
       return this.msg(p.uid, 'err', `你正在${p.busy.label}。（输入“停”中断）`);
@@ -661,11 +671,15 @@ class Game {
 
   cmdHelp(p) { this.msg(p.uid, 'sys', HELP); }
 
-  async cmdLook(p) {
+  async cmdLook(p, instant = false) {
     const w = this.w;
     if (p.sid != null) {
       let desc = null;
-      if (this.nar.enabled && w.st.settlements[p.sid]) desc = await Promise.race([this.nar.enrichSettlement(w, p.sid), new Promise((r) => setTimeout(() => r(null), 6000))]);
+      if (instant !== true && this.nar.enabled && w.st.settlements[p.sid]) {
+        const sid = p.sid;
+        desc = await Promise.race([this.nar.enrichSettlement(w, sid), new Promise((r) => setTimeout(() => r(null), 6000))]);
+        if (sid !== p.sid) return;
+      }
       desc = desc || this.nar.describeSettlement(w, p.sid);
       const lines = [`【${w.sName(p.sid)}】${desc}`];
       const S = this.S(p);
@@ -724,41 +738,35 @@ class Game {
   }
   cmdWeather(p) { const wx = this.w.weatherAt(p.x, p.y); this.msg(p.uid, 'sys', `${this.w.season}季，${wx.kind}，约${wx.temp}°C。`); }
 
-  cmdGo(p, arg) {
-    const w = this.w;
+  cmdRoute(p, arg) {
+    this.send(p.uid, { t: 'route', ...travel.estimate(this, p, arg) });
+  }
+  cmdGo(p, arg = '') {
     if (p.escort) return this.msg(p.uid, 'err', '你正在护送商队。（“放弃”委托才能离开）');
-    let target, label;
-    const m = arg.match(/^@?(\d+)\s*[,，]\s*(\d+)$/);
-    if (m) { target = w.tileIdx(+m[1], +m[2]); const sid = w.sAt(+m[1], +m[2]); label = sid != null ? w.sName(sid) : `(${m[1]},${m[2]})`; if (!WG.inb(+m[1], +m[2])) return this.msg(p.uid, 'err', '那里超出了已知世界。'); }
-    else {
-      const s = this.findSettlement(arg); if (!s) return this.msg(p.uid, 'err', `没听说过“${arg}”这个地方。`);
-      target = w.tileIdx(s.x, s.y); label = s.name;
-      if (!this.knows(p, s.x, s.y)) { this.msg(p.uid, 'sys', `你向路人打听了去${s.name}的路，据说在${w.dirName(p.x, p.y, s.x, s.y)}方。`); this.reveal(p, s.x, s.y, 1); }
+    if (!arg) {
+      if (!p.travel) return this.msg(p.uid, 'sys', '没有未走完的路线。在地图上点击目的地，或输入“去 地名”。');
+      return travel.travelNow(this, p, p.travel);
     }
-    const start = w.tileIdx(p.x, p.y);
-    if (start === target) return this.msg(p.uid, 'sys', '你已经在这里了。');
-    const path = WG.astar(start, target, (i) => this.tileMinutes(p, i) / 60);
-    if (!path) return this.msg(p.uid, 'err', '找不到可以通行的路线（可能隔着海或雪山）。');
-    let mins = 0; for (let k = 1; k < path.length; k++) mins += this.tileMinutes(p, path[k]);
-    p.travel = { path, i: 0, acc: 0, label };
-    const realMin = Math.round(mins * D.REAL_MS_PER_GAME_MIN / 60000 * 10) / 10;
-    this.msg(p.uid, 'sys', `你动身前往${label}，路程约${path.length - 1}里格，预计${Math.round(mins / 60)}个时辰（现实约${realMin}分钟）。途中可以随时聊天或输入“停”。`);
-    const followers = [...this.players.values()].filter((f) => f.leader === p.uid && f.x === p.x && f.y === p.y);
-    for (const f of followers) this.msg(f.uid, 'sys', `你跟随${p.name}出发前往${label}。`);
-    for (const o of this.playersAt(p.x, p.y, p.uid)) if (o.leader !== p.uid) this.msg(o.uid, 'sys', `${p.name}动身前往${label}。`);
+    const route = travel.plan(this, p, arg);
+    if (route.error) return this.msg(p.uid, route.x === p.x && route.y === p.y ? 'sys' : 'err', route.error);
+    if (arg === route.dest && !this.knows(p, route.x, route.y)) {
+      this.msg(p.uid, 'sys', `你向路人打听了去${route.dest}的路，据说在${this.w.dirName(p.x, p.y, route.x, route.y)}方。`);
+      this.reveal(p, route.x, route.y, 1);
+    }
+    travel.travelNow(this, p, { path: route.path, i: 0, label: route.dest });
   }
   cmdMove(p, arg) {
     const w = this.w; const d = D.DIRS[arg.toLowerCase()]; if (!d) return this.msg(p.uid, 'err', '往哪个方向？（东/南/西/北/东北/西北/东南/西南）');
     if (p.escort) return this.msg(p.uid, 'err', '你正在护送商队。');
     const nx = p.x + d[0], ny = p.y + d[1];
     if (!w.passable(nx, ny)) return this.msg(p.uid, 'err', `${arg}边过不去（${WG.inb(nx, ny) ? D.BIOMES[w.biomeAt(nx, ny)].name : '世界尽头'}）。`);
-    p.travel = { path: [w.tileIdx(p.x, p.y), w.tileIdx(nx, ny)], i: 0, acc: 0, label: w.sAt(nx, ny) != null ? w.sName(w.sAt(nx, ny)) : `${arg}边的${D.BIOMES[w.biomeAt(nx, ny)].name}` };
-    this.msg(p.uid, 'sys', `你朝${arg}边走去……`);
+    const label = w.sAt(nx, ny) != null ? w.sName(w.sAt(nx, ny)) : `${arg}边的${D.BIOMES[w.biomeAt(nx, ny)].name}`;
+    travel.travelNow(this, p, { path: [w.tileIdx(p.x, p.y), w.tileIdx(nx, ny)], i: 0, label });
   }
   cmdStop(p) {
     if (p.busy && p.busy.kind === 'muster') return this.msg(p.uid, 'err', '你正跟着运粮车赶路，停不下来。（“退伍”可以掉头回去）');
     if (p.busy && p.busy.kind !== 'ko') { this.msg(p.uid, 'sys', `你停止了${p.busy.label}。`); p.busy = null; return; }
-    if (p.travel) { p.travel = null; this.msg(p.uid, 'sys', '你停下了脚步。'); return; }
+    if (p.travel) { p.travel = null; this.msg(p.uid, 'sys', '已取消剩余行程。'); return; }
     this.msg(p.uid, 'sys', '你本来就没在做什么。');
   }
 
@@ -783,6 +791,10 @@ class Game {
       return `${D.GOODS[g].name.padEnd(3, '　')}　买${D.money(this.buyPrice(p, p.sid, g))}　卖${D.money(this.sellPrice(p, p.sid, g))}　存货${Math.round(S.stock[g])}${tag ? '　' + tag : ''}${p.goods[g] ? `　（你有${p.goods[g]}）` : ''}`;
     });
     this.msg(p.uid, 'sys', `【${w.sName(p.sid)}市场】（1金=100银，1银=100铜${perks ? ' · ' + perks : ''}）\n${rows.join('\n')}\n用法：买 粮食 5 / 卖 毛皮 2`);
+    this.send(p.uid, { t: 'catalog', kind: 'market', sid: p.sid, rows: D.GOOD_KEYS.map((g) => ({
+      name: D.GOODS[g].name, buy: D.money(this.buyPrice(p, p.sid, g)), sell: D.money(this.sellPrice(p, p.sid, g)),
+      stock: Math.floor(S.stock[g]), have: p.goods[g] || 0,
+    })) });
   }
   cmdBuy(p, arg) {
     const w = this.w; const S = this.S(p); if (!S) return this.msg(p.uid, 'err', '这里没有人做买卖。');
@@ -883,6 +895,10 @@ class Game {
     }
     const hint = this.w.sGeo(p.sid).type === 'village' ? '\n（村里铁匠只打些粗家伙。好兵器要去市镇或大城，也可自备铁矿“制作”锻造。）' : '';
     this.msg(p.uid, 'sys', '【店铺】\n' + rows.join('\n') + hint + '\n用法：买 长剑 / 卖 匕首 / 装备 长剑 / 卸下 圆盾 / 使用 磨刀石');
+    this.send(p.uid, { t: 'catalog', kind: 'shop', sid: p.sid, rows: list.map(({ k, price }) => {
+      const it = D.ITEMS[k];
+      return { name: it.name, buy: D.money(price), desc: this.itemDesc(it), slot: D.SLOT_NAMES[it.slot] || '杂货与药剂' };
+    }) });
   }
   buyItem(p, k) {
     const list = this.shopList(p) || []; const e = list.find((x) => x.k === k);
@@ -1016,13 +1032,14 @@ class Game {
   }
   cmdJobs(p) {
     const w = this.w; if (p.sid == null) return this.msg(p.uid, 'err', '这里没有告示板。');
+    if (this.S(p)) this.msg(p.uid, 'sys', '可另查“团队委托”。全队会合后由队长接取，职业按出身计算。');
     const cs = this.localContracts(p);
     if (!cs.length) return this.msg(p.uid, 'sys', '告示板上空空如也。');
     const typeName = { deliver: '收购', bounty: '悬赏', courier: '送信', escort: '护送' };
     this.msg(p.uid, 'sys', `【${w.sName(p.sid)}告示板】\n` + cs.map((c, i) => `${i + 1}. [${typeName[c.type]}] ${c.text} 报酬${D.money(c.reward)}，期限至${w.timeStr(c.deadline)}${p.contracts.includes(c.id) ? '（已接）' : ''}`).join('\n') + '\n用法：接受 1');
   }
   cmdAccept(p, arg) {
-    const w = this.w; const cs = this.localContracts(p); const c = cs[(parseInt(arg, 10) || 0) - 1];
+    const w = this.w; const cs = this.localContracts(p); const c = cs.find((job) => job.id === arg) || cs[Number(arg) - 1];
     if (!c) return this.msg(p.uid, 'err', '没有这个编号的委托。（输入“委托”查看）');
     if (c.playerPosted && c.posterUid === p.uid) return this.msg(p.uid, 'err', '这是你自己发布的委托。（若想取消请输入“发布 撤回 编号”）');
     if (p.contracts.includes(c.id)) return this.msg(p.uid, 'err', '你已经接了这个委托。');
@@ -1050,6 +1067,8 @@ class Game {
   }
   cmdDeliver(p) {
     const w = this.w; let done = 0;
+    const party = this.partyOf(p);
+    if (party?.job && !p.leader && this.partyProgress(p, party).ready) { this.cmdPartyDeliver(p); done++; }
     for (const cid of [...p.contracts]) {
       const c = w.st.contracts[cid];
       if (!c) { p.contracts = p.contracts.filter((x) => x !== cid); continue; }
@@ -1121,6 +1140,7 @@ class Game {
     if (p.sid == null && arg) {
       const outlaw = this.playersAt(p.x, p.y, p.uid).find((o) => o.name === arg && w.st.bounties && w.st.bounties[o.uid]);
       if (outlaw) {
+        if (this.partyOf(p) && this.partyOf(p) === this.partyOf(outlaw)) return this.msg(p.uid, 'err', '不能缉拿自己的队友。');
         const b = w.st.bounties[outlaw.uid];
         const mod = Math.round(clamp((this.power(p) - this.power(outlaw)) / 4, -8, 8));
         const a = this.d20(p); const ob = this.d20(outlaw);
@@ -1253,26 +1273,6 @@ class Game {
     this.msg(p.uid, 'sys', '你摇了摇头，拒绝了。');
     const s = this.players.get(of.from); if (s) this.msg(s.uid, 'sys', `${p.name}拒绝了你的开价（${of.label}，${D.money(of.price)}）。`);
   }
-  cmdFollow(p, arg) {
-    const o = this.playersAt(p.x, p.y, p.uid).find((x) => x.name === arg);
-    if (!o) return this.msg(p.uid, 'err', `${arg || '对方'}不在这里。`);
-    if (o.leader === p.uid) return this.msg(p.uid, 'err', '对方正在跟随你。');
-    p.leader = o.uid; p.travel = null;
-    this.msg(p.uid, 'good', `你开始跟随${o.name}。（遇到危险时由对方决定，战斗时共同出力。输入“离队”退出）`);
-    this.msg(o.uid, 'good', `${p.name}加入了你的队伍。`);
-  }
-  cmdLeave(p) {
-    let any = false;
-    if (p.leader) { const o = this.players.get(p.leader); if (o) this.msg(o.uid, 'sys', `${p.name}离开了你的队伍。`); p.leader = null; any = true; this.msg(p.uid, 'sys', '你离开了队伍。'); }
-    for (const f of this.players.values()) if (f.leader === p.uid) { f.leader = null; this.msg(f.uid, 'sys', `${p.name}解散了队伍。`); any = true; }
-    if (!any) this.msg(p.uid, 'sys', '你不在任何队伍里。');
-  }
-  cmdParty(p) {
-    const leader = p.leader ? this.players.get(p.leader) : p;
-    const members = [leader, ...[...this.players.values()].filter((f) => f.leader === leader.uid)].filter(Boolean);
-    if (members.length < 2) return this.msg(p.uid, 'sys', '你目前独自一人。（对同地玩家输入“跟随 名字”组队）');
-    this.msg(p.uid, 'sys', `队伍：${members.map((m) => (m === leader ? '★' : '') + m.name + `(${this.place(m)})`).join('、')}`);
-  }
   cmdWho(p) {
     const list = [...this.players.values()].map((o) => `${o.name}（${this.race(o).name}·${D.BACKGROUNDS[o.bg]?.name}）`);
     this.msg(p.uid, 'sys', `当前在线的冒险者（${list.length}人）：\n${list.join('、')}`);
@@ -1285,7 +1285,7 @@ Game.VERBS = {
   状态: 'status', 属性: 'status', st: 'status', status: 'status',
   背包: 'inv', 物品: 'inv', i: 'inv', inv: 'inv',
   地图: 'map', map: 'map', m: 'map',
-  去: 'go', 前往: 'go', go: 'go', travel: 'go',
+  去: 'go', 前往: 'go', go: 'go', travel: 'go', 继续赶路: 'go', 继续: 'go', 估程: 'route',
   走: 'move', move: 'move',
   停: 'stop', 停止: 'stop', stop: 'stop',
   市场: 'market', 行情: 'market', market: 'market',
@@ -1310,6 +1310,10 @@ Game.VERBS = {
   给: 'give', give: 'give',
   交易: 'trade', 出售给: 'trade', 卖给: 'trade', trade: 'trade', 成交: 'deal', 同意: 'deal', deal: 'deal', 拒绝: 'refuse', refuse: 'refuse',
   跟随: 'follow', follow: 'follow', 离队: 'leave', leave: 'leave', 队伍: 'party', party: 'party',
+  邀请组队: 'partyInvite', 组队: 'partyInvite', 接受组队: 'partyJoin', 拒绝组队: 'partyDecline',
+  解散队伍: 'partyDisband', 会合: 'rally', 队聊: 'partyChat',
+  团队委托: 'partyJobs', 接受团队委托: 'partyAccept', 放弃团队委托: 'partyAbandon',
+  迎战委托: 'partyFight', 巡查田埂: 'partyInspect', 交付团队委托: 'partyDeliver',
   谁: 'who', 在线: 'who', who: 'who',
   攻击: 'attack', attack: 'attack',
   战斗: 'fight', fight: 'fight', 逃跑: 'flee', flee: 'flee', 交钱: 'pay', pay: 'pay', 谈判: 'negotiate', negotiate: 'negotiate',
@@ -1351,6 +1355,7 @@ Game.VERBS = {
 // knockout (which can now kill), aging, heirs, military, estates/nobility, guilds, activities and ruin delving live in these mixins.
 Object.assign(
   Game.prototype,
+  require('./party').party,
   require('./military').military,
   require('./lineage').lineage,
   require('./combat').combat,

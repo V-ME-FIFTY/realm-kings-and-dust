@@ -1,8 +1,8 @@
 'use strict';
 // Static game data: biomes, goods, equipment, backgrounds, time constants.
 
-// 1 real second = 2 game minutes  ->  1 game day = 12 real minutes.
-const REAL_MS_PER_GAME_MIN = 500;
+// 1 real second = 0.5 game minutes  ->  1 game day = 48 real minutes.
+const REAL_MS_PER_GAME_MIN = 2000;
 const MIN_PER_HOUR = 60;
 const MIN_PER_DAY = 1440;
 const DAYS_PER_MONTH = 30;

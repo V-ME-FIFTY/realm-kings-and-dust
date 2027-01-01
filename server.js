@@ -10,6 +10,7 @@ const D = require('./src/data');
 const WG = require('./src/worldgen');
 const { World, STATE_VERSION } = require('./src/sim');
 const { Narrator } = require('./src/narrator');
+const { createCompanionService } = require('./src/companion');
 const { Game, NAME_RE } = require('./src/game');
 const { FirestoreStore, LocalStore } = require('./src/store');
 
@@ -25,6 +26,7 @@ const RACES = Object.entries(D.RACES).map(([k, r]) => ({ key: k, name: r.name, d
 
 let world, game, staticMapStr;
 const narrator = new Narrator();
+const companion = createCompanionService({ narrator });
 let worldDirty = false;
 
 // ------------------------------------------------------------------ boot
@@ -84,6 +86,8 @@ function relocateForNewWorld(p) {
 }
 
 async function enterGame(ws, uid, data, intro) {
+  const previous = game.socks.get(uid);
+  if (previous && previous !== ws) companion.cancel(previous);
   const moved = data.worldSeed !== world.st.seed;
   if (moved) relocateForNewWorld(data);
   ws._uid = uid; ws._inGame = true;
@@ -95,21 +99,31 @@ async function handle(ws, m) {
   switch (m.t) {
     case 'ping': return send(ws, { t: 'pong' });
     case 'auth': {
-      let decoded;
-      try { decoded = await store.verifyToken(String(m.token || '')); } catch { return send(ws, { t: 'authFail' }); }
-      const uid = decoded.uid;
-      ws._uid = uid;
-      const online = game.players.get(uid);
-      if (online) return enterGame(ws, uid, online);
-      let data = null;
-      try { data = await store.loadPlayer(uid); } catch (e) { console.error('loadPlayer', e.message); return send(ws, { t: 'error', text: '读取角色失败，请稍后再试。' }); }
-      if (ws.readyState !== 1) return;
-      if (!data) return send(ws, { t: 'needChar', backgrounds: BACKGROUNDS, races: RACES, suggested: (decoded.name || '').replace(/\s+/g, '').slice(0, 12) });
-      return enterGame(ws, uid, data);
+      // Socket open and the auth observer can race. Never rebind a live socket:
+      // closing it lets the existing reconnect path start with a clean identity.
+      if (ws._authBusy || ws._uid || ws._inGame) {
+        companion.cancel(ws);
+        return ws.close(1008, 'Reconnect to sign in');
+      }
+      ws._authBusy = true;
+      try {
+        let decoded;
+        try { decoded = await store.verifyToken(String(m.token || '')); } catch { return send(ws, { t: 'authFail' }); }
+        if (ws.readyState !== 1) return;
+        const uid = decoded.uid;
+        ws._uid = uid;
+        const online = game.players.get(uid);
+        if (online) return enterGame(ws, uid, online);
+        let data = null;
+        try { data = await store.loadPlayer(uid); } catch (e) { console.error('loadPlayer', e.message); return send(ws, { t: 'error', text: '读取角色失败，请稍后再试。' }); }
+        if (ws.readyState !== 1) return;
+        if (!data) return send(ws, { t: 'needChar', backgrounds: BACKGROUNDS, races: RACES, suggested: (decoded.name || '').replace(/\s+/g, '').slice(0, 12) });
+        return enterGame(ws, uid, data);
+      } finally { ws._authBusy = false; }
     }
     case 'create': {
       const uid = ws._uid;
-      if (!uid || ws._inGame) return;
+      if (!uid || ws._authBusy || ws._inGame) return;
       const name = String(m.name || '').trim();
       const bg = String(m.bg || '');
       const race = String(m.race || '');
@@ -144,6 +158,7 @@ async function handle(ws, m) {
         try { ok = await store.claimName(name, uid); } catch (e) { console.error('claimName', e.message); }
         if (!ok) return send(ws, { t: 'createFail', text: '这个名字已经有人用了。' });
         if (!p.dead) return;
+        companion.cancel(ws);
         const intro = game.makeHeir(p, name, bg);
         await game.save(p);
         if (ws.readyState !== 1) return;
@@ -151,6 +166,7 @@ async function handle(ws, m) {
       } finally { ws._heirBusy = false; }
       return;
     }
+    case 'companion': return companion.handle(ws, m, game);
     case 'cmd': {
       if (!ws._inGame) return;
       const p = game.players.get(ws._uid);
@@ -171,12 +187,18 @@ wss.on('connection', (ws) => {
   ws.isAlive = true;
   ws.on('pong', () => { ws.isAlive = true; });
   game.spectators.add(ws);
-  ws.send(`{"t":"hello","map":${staticMapStr},"overview":${JSON.stringify({ ...world.overview(), online: game.players.size })},"pol":${JSON.stringify(world.politicalMap())}}`);
+  ws.send(`{"t":"hello","localAuth":${store.kind === 'local'},"map":${staticMapStr},"overview":${JSON.stringify({ ...world.overview(), online: game.players.size })},"pol":${JSON.stringify(world.politicalMap())}}`);
   ws.on('message', (buf) => {
+    if (ws.readyState !== 1) return;
     let m; try { m = JSON.parse(buf.toString()); } catch { return; }
-    handle(ws, m).catch((e) => console.error('ws handle', e));
+    if (!m || typeof m.t !== 'string') return;
+    handle(ws, m).catch((e) => {
+      // Never log a private question, credential, or upstream response.
+      if (m?.t !== 'companion') console.error('ws handle', e);
+    });
   });
   ws.on('close', () => {
+    companion.cancel(ws);
     game.spectators.delete(ws);
     if (ws._uid && ws._inGame) game.leave(ws._uid, ws).catch((e) => console.error('leave', e));
   });

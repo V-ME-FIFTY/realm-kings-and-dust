@@ -1,0 +1,234 @@
+{
+  "gemini": {
+    "idle": {
+      "src": "art/companions/gemini/idle.webp",
+      "width": 240,
+      "height": 240,
+      "columns": 8,
+      "frames": 120,
+      "fps": 12,
+      "bounds": {
+        "x": 0,
+        "y": 0,
+        "width": 240,
+        "height": 240
+      }
+    },
+    "think": {
+      "src": "art/companions/gemini/think.webp",
+      "width": 240,
+      "height": 240,
+      "columns": 8,
+      "frames": 120,
+      "fps": 12,
+      "bounds": {
+        "x": 0,
+        "y": 0,
+        "width": 240,
+        "height": 240
+      }
+    },
+    "happy": {
+      "src": "art/companions/gemini/happy.webp",
+      "width": 240,
+      "height": 240,
+      "columns": 8,
+      "frames": 120,
+      "fps": 12,
+      "bounds": {
+        "x": 0,
+        "y": 0,
+        "width": 240,
+        "height": 240
+      }
+    },
+    "danger": {
+      "src": "art/companions/gemini/danger.webp",
+      "width": 240,
+      "height": 240,
+      "columns": 8,
+      "frames": 120,
+      "fps": 12,
+      "bounds": {
+        "x": 0,
+        "y": 0,
+        "width": 240,
+        "height": 240
+      }
+    }
+  },
+  "openai": {
+    "idle": {
+      "src": "art/companions/openai/idle.webp",
+      "width": 240,
+      "height": 240,
+      "columns": 8,
+      "frames": 120,
+      "fps": 12,
+      "bounds": {
+        "x": 0,
+        "y": 0,
+        "width": 240,
+        "height": 240
+      }
+    },
+    "think": {
+      "src": "art/companions/openai/think.webp",
+      "width": 240,
+      "height": 240,
+      "columns": 8,
+      "frames": 120,
+      "fps": 12,
+      "bounds": {
+        "x": 0,
+        "y": 0,
+        "width": 240,
+        "height": 240
+      }
+    },
+    "happy": {
+      "src": "art/companions/openai/happy.webp",
+      "width": 240,
+      "height": 240,
+      "columns": 8,
+      "frames": 120,
+      "fps": 12,
+      "bounds": {
+        "x": 0,
+        "y": 0,
+        "width": 240,
+        "height": 240
+      }
+    },
+    "danger": {
+      "src": "art/companions/openai/danger.webp",
+      "width": 240,
+      "height": 240,
+      "columns": 8,
+      "frames": 120,
+      "fps": 12,
+      "bounds": {
+        "x": 0,
+        "y": 0,
+        "width": 240,
+        "height": 240
+      }
+    }
+  },
+  "deepseek": {
+    "idle": {
+      "src": "art/companions/deepseek/idle.webp",
+      "width": 240,
+      "height": 240,
+      "columns": 8,
+      "frames": 120,
+      "fps": 12,
+      "bounds": {
+        "x": 0,
+        "y": 0,
+        "width": 240,
+        "height": 240
+      }
+    },
+    "think": {
+      "src": "art/companions/deepseek/think.webp",
+      "width": 240,
+      "height": 240,
+      "columns": 8,
+      "frames": 120,
+      "fps": 12,
+      "bounds": {
+        "x": 0,
+        "y": 0,
+        "width": 240,
+        "height": 240
+      }
+    },
+    "happy": {
+      "src": "art/companions/deepseek/happy.webp",
+      "width": 240,
+      "height": 240,
+      "columns": 8,
+      "frames": 120,
+      "fps": 12,
+      "bounds": {
+        "x": 0,
+        "y": 0,
+        "width": 240,
+        "height": 240
+      }
+    },
+    "danger": {
+      "src": "art/companions/deepseek/danger.webp",
+      "width": 240,
+      "height": 240,
+      "columns": 8,
+      "frames": 120,
+      "fps": 12,
+      "bounds": {
+        "x": 0,
+        "y": 0,
+        "width": 240,
+        "height": 240
+      }
+    }
+  },
+  "claude": {
+    "idle": {
+      "src": "art/companions/claude/idle.webp",
+      "width": 240,
+      "height": 240,
+      "columns": 8,
+      "frames": 120,
+      "fps": 12,
+      "bounds": {
+        "x": 0,
+        "y": 0,
+        "width": 240,
+        "height": 240
+      }
+    },
+    "think": {
+      "src": "art/companions/claude/think.webp",
+      "width": 240,
+      "height": 240,
+      "columns": 8,
+      "frames": 120,
+      "fps": 12,
+      "bounds": {
+        "x": 0,
+        "y": 0,
+        "width": 240,
+        "height": 240
+      }
+    },
+    "happy": {
+      "src": "art/companions/claude/happy.webp",
+      "width": 240,
+      "height": 240,
+      "columns": 8,
+      "frames": 120,
+      "fps": 12,
+      "bounds": {
+        "x": 0,
+        "y": 0,
+        "width": 240,
+        "height": 240
+      }
+    },
+    "danger": {
+      "src": "art/companions/claude/danger.webp",
+      "width": 240,
+      "height": 240,
+      "columns": 8,
+      "frames": 120,
+      "fps": 12,
+      "bounds": {
+        "x": 0,
+        "y": 0,
+        "width": 240,
+        "height": 240
+      }
+    }
+  }
+}

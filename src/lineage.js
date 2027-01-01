@@ -7,9 +7,10 @@ const rand = (a, b) => a + Math.random() * (b - a);
 const irand = (a, b) => Math.floor(rand(a, b + 1));
 const pick = (a) => a[Math.floor(Math.random() * a.length)];
 
-const DEATH_P = { gang: 0.1, monster: 0.25, hunger: 0.35, accident: 0.12, battle: 0.3, siege: 0.25, plague: 0.5, poison: 0.3, captured: 0.12, combat: 0.15 };
+const DEATH_P = { gang: 0.04, monster: 0.08, hunger: 0.08, accident: 0.04, battle: 0.12, siege: 0.1, plague: 0.16, poison: 0.08, captured: 0.04, combat: 0.06 };
 const CAUSE_TEXT = { gang: '死于强盗刀下', monster: '葬身兽口', hunger: '饿死在路边', accident: '死于意外', battle: '战死沙场', siege: '死于守城之战', plague: '死于瘟疫', poison: '死于蛛毒', captured: '死于敌军之手', old: '寿终正寝', combat: '死于搏斗' };
-const PROTECT_DAYS = 10;
+const PROTECT_DAYS = 30;
+const HEIR_PROTECT_DAYS = 7;
 const SKILL_NAME = { combat: '武艺', trade: '商贸', speech: '口才', survival: '野外' };
 
 const L = {
@@ -24,6 +25,7 @@ const L = {
     if (!Array.isArray(p.lineage)) p.lineage = [];
     if (!p.meritBy) p.meritBy = {};
     if (!p.banned) p.banned = {};
+    if (!p.partyPaid) p.partyPaid = {};
     for (const k of ['title', 'knightOf', 'service', 'sick', 'dead', 'feud']) if (p[k] === undefined) p[k] = null;
     // characters created before races/helmets/cloaks/estates existed
     if (!D.RACES[p.race]) p.race = 'human';
@@ -54,8 +56,8 @@ const L = {
   // Replaces the old knockout: may kill the character outright.
   knockout(p, text, gang, cause = 'combat', killer) {
     const w = this.w; if (p.dead) return;
-    let chance = DEATH_P[cause] ?? 0.15;
-    if (w.st.time - (p.bornT || 0) < ((p.gen || 1) === 1 ? PROTECT_DAYS : 3) * D.MIN_PER_DAY) chance = 0;
+    let chance = DEATH_P[cause] ?? 0.06;
+    if (w.st.time - (p.bornT || 0) < ((p.gen || 1) === 1 ? PROTECT_DAYS : HEIR_PROTECT_DAYS) * D.MIN_PER_DAY) chance = 0;
     if (this.playersAt(p.x, p.y, p.uid).length) chance *= 0.5;
     if (cause === 'hunger' && p.sid != null) chance *= 0.4; // townsfolk sometimes take pity
     if (this.age(p) > this.race(p).old + 5) chance *= 1.3;
@@ -65,9 +67,10 @@ const L = {
     const lost = Math.floor(p.gold * rand(0.5, 1)); p.gold -= lost;
     for (const g of Object.keys(p.goods)) p.goods[g] = Math.floor(p.goods[g] / 2);
     if (gang && w.st.gangs[gang.id]) w.st.gangs[gang.id].loot += lost;
-    p.hp = 15; p.travel = null; p.enc = null; p.stats.deaths++;
-    if (cause === 'hunger') { p.hunger = 60; text = text.replace(/[。！]$/, '') + '。路过的农妇往你嘴里灌了几口稀粥'; }
-    p.busy = { kind: 'ko', label: '昏迷', until: w.st.time + 6 * 60 };
+    p.hp = Math.max(25, Math.round(this.maxHp(p) * 0.3)); p.travel = null; p.enc = null; p.stats.deaths++;
+    if (cause === 'hunger') { p.hunger = 45; text = text.replace(/[。！]$/, '') + '。路过的农妇往你嘴里灌了几口稀粥'; }
+    else if (p.hunger > 80) p.hunger = 80;
+    p.busy = { kind: 'ko', label: '昏迷', until: w.st.time + 3 * 60 };
     this.msg(p.uid, 'danger', `${text}……`);
     if (chance > 0 && Math.random() < 0.5) this.msg(p.uid, 'sys', '（你离鬼门关只差一步。下次未必这么走运。）');
   },
@@ -101,7 +104,7 @@ const L = {
     p.travel = null; p.enc = null; p.busy = null; p.escort = null; p.leader = null; p.sick = null; p.delve = null; p.tmaps = []; p.sys = null; p.soul = null;
     for (const cid of p.contracts || []) { const c = w.st.contracts[cid]; if (c) c.takers = c.takers.filter((u) => u !== p.uid); }
     p.contracts = []; p.letters = [];
-    for (const f of this.players.values()) if (f.leader === p.uid) { f.leader = null; this.msg(f.uid, 'sys', `${p.name}倒下了，队伍散了。`); }
+    this.detachParty(p, '阵亡');
     for (const o of this.playersAt(p.x, p.y, p.uid)) this.msg(o.uid, 'bad', `${p.name}倒下了，再也没有起来。`);
     p.dead.epitaph = `${p.title ? p.title + ' ' : ''}${p.name}（${rec.bornYear}—${w.year}），${rec.bg}，享年${age}岁，于${place}${rec.cause}。`;
     this.msg(p.uid, 'danger', `${text}……`);
@@ -184,7 +187,7 @@ const L = {
     if (this.fortuneDay) this.fortuneDay(p);
     const R = this.race(p);
     if (a >= R.old) {
-      const pd = Math.pow((a - R.old) / R.span, 3) * 0.012;
+      const pd = Math.pow((a - R.old) / R.span, 3) * 0.006;
       if (Math.random() < pd) return this.die(p, 'old', '你感到一阵莫名的疲倦，躺下歇了一会儿');
     }
     const S = this.S(p);
@@ -197,7 +200,9 @@ const L = {
     if (!p.sick || p.dead) return;
     if (this.w.st.time >= p.sick.until) { const poison = p.sick.kind === 'poison'; p.sick = null; this.msg(p.uid, 'good', poison ? '伤口的乌青褪了，毒素终于排干净了。' : '高烧终于退了。你挺过来了。'); return; }
     const resting = p.busy && p.busy.kind === 'rest';
-    p.hp -= hours * (resting ? 0.25 : 0.5); p.fatigue = clamp(p.fatigue + hours * 0.5, 0, 100);
+    const floor = Math.max(10, Math.round(this.maxHp(p) * 0.15));
+    if (p.hp > floor) p.hp = Math.max(floor, p.hp - hours * (resting ? 0.12 : 0.25));
+    p.fatigue = clamp(p.fatigue + hours * 0.35, 0, 100);
     if (Math.random() < hours * 0.03) this.msg(p.uid, 'bad', pick(['你咳得撕心裂肺。', '一阵冷一阵热，你的头疼得像要裂开。', '你浑身发软，几乎迈不开腿。']));
   },
 
@@ -252,4 +257,4 @@ const L = {
   },
 };
 
-module.exports = { lineage: L, CAUSE_TEXT };
+module.exports = { lineage: L, CAUSE_TEXT, DEATH_P, PROTECT_DAYS, HEIR_PROTECT_DAYS };

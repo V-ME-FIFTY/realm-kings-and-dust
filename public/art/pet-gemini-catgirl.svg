@@ -1,0 +1,79 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96" fill="none" role="img" aria-label="Gemini">
+  <defs>
+    <radialGradient id="cgBg" cx="50%" cy="38%" r="58%">
+      <stop offset="0%" stop-color="#263c3d"/>
+      <stop offset="70%" stop-color="#152426"/>
+      <stop offset="100%" stop-color="#0d1719"/>
+    </radialGradient>
+    <linearGradient id="cgHair" x1="48" y1="18" x2="48" y2="66" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#d8b06d"/>
+      <stop offset="55%" stop-color="#9b723f"/>
+      <stop offset="100%" stop-color="#6b4b28"/>
+    </linearGradient>
+    <linearGradient id="cgCape" x1="48" y1="60" x2="48" y2="88" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#2d574f"/>
+      <stop offset="100%" stop-color="#1a3431"/>
+    </linearGradient>
+    <linearGradient id="cgBell" x1="44" y1="63" x2="52" y2="73" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#f9e3a6"/>
+      <stop offset="55%" stop-color="#dba955"/>
+      <stop offset="100%" stop-color="#9c6c29"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Medallion backdrop -->
+  <circle cx="48" cy="48" r="44" fill="url(#cgBg)" stroke="#e1bb76" stroke-width="2"/>
+  <circle cx="48" cy="48" r="39.5" stroke="#e1bb76" stroke-opacity="0.3" stroke-width="1" stroke-dasharray="3 3"/>
+
+  <!-- Little medieval capelet & shoulders -->
+  <path d="M23 82c4-14 13-21 25-21s21 7 25 21c-7 5-16 8-25 8s-18-3-25-8Z" fill="url(#cgCape)" stroke="#122120" stroke-width="1.6" stroke-linejoin="round"/>
+  <path d="M29 77c6 3 12 4.5 19 4.5S61 80 67 77" stroke="#e1bb76" stroke-width="1.3" stroke-linecap="round"/>
+
+  <!-- Back hair silhouette -->
+  <path d="M24 47c0-17 10-27 24-27s24 10 24 27c0 11-4 18-9 21H33c-5-3-9-10-9-21Z" fill="url(#cgHair)" stroke="#241a10" stroke-width="1.5"/>
+
+  <!-- Fluffy pointed cat ears -->
+  <path d="M27 33l-4-17 16 9Z" fill="url(#cgHair)" stroke="#241a10" stroke-width="1.5" stroke-linejoin="round"/>
+  <path d="M27.5 30l-2-9.5 9 5.5Z" fill="#f1b49d"/>
+  <path d="M69 33l4-17-16 9Z" fill="url(#cgHair)" stroke="#241a10" stroke-width="1.5" stroke-linejoin="round"/>
+  <path d="M68.5 30l2-9.5-9 5.5Z" fill="#f1b49d"/>
+
+  <!-- Cute face -->
+  <ellipse cx="48" cy="46.5" rx="17" ry="15.5" fill="#fae9d4" stroke="#7c5b3b" stroke-width="1.2"/>
+
+  <!-- Front bangs -->
+  <path d="M30 41c2-11 9-16 18-16s16 5 18 16c-4-4-8-6-11-3-2-4-5-6-7-2-2-4-5-2-7 2-3-3-7-1-11 3Z" fill="url(#cgHair)" stroke="#241a10" stroke-width="1.3" stroke-linejoin="round"/>
+
+  <!-- Big sparkling emerald-gold eyes -->
+  <ellipse cx="40.5" cy="46.5" rx="4.1" ry="4.7" fill="#182b29"/>
+  <ellipse cx="55.5" cy="46.5" rx="4.1" ry="4.7" fill="#182b29"/>
+  <ellipse cx="40.5" cy="48" rx="2.6" ry="2.2" fill="#86cfad"/>
+  <ellipse cx="55.5" cy="48" rx="2.6" ry="2.2" fill="#86cfad"/>
+  <circle cx="39.2" cy="44.8" r="1.55" fill="#ffffff"/>
+  <circle cx="54.2" cy="44.8" r="1.55" fill="#ffffff"/>
+  <circle cx="42" cy="48.5" r="0.8" fill="#f8e1a2"/>
+  <circle cx="57" cy="48.5" r="0.8" fill="#f8e1a2"/>
+
+  <!-- Rosy blush & playful cat mouth (ω) -->
+  <ellipse cx="34.5" cy="51.2" rx="3.1" ry="1.8" fill="#f1937f" fill-opacity="0.62"/>
+  <ellipse cx="61.5" cy="51.2" rx="3.1" ry="1.8" fill="#f1937f" fill-opacity="0.62"/>
+  <path d="M44.5 53.2c1.2 1.8 2.6 1.8 3.5 0 .9 1.8 2.3 1.8 3.5 0" stroke="#5b3a24" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="48" cy="51" r="0.9" fill="#d97b66"/>
+
+  <!-- Coral ribbon collar & bronze bell -->
+  <path d="M36 62c4 3 8 4 12 4s8-1 12-4" stroke="#d96c5b" stroke-width="3.2" stroke-linecap="round"/>
+  <circle cx="48" cy="68.5" r="4.8" fill="url(#cgBell)" stroke="#3d2810" stroke-width="1.3"/>
+  <path d="M44.5 69.5h7" stroke="#5e3e17" stroke-width="1.1"/>
+  <circle cx="48" cy="70.2" r="1" fill="#3d2810"/>
+  <path d="M46.3 66c.8-.7 1.8-.9 2.8-.6" stroke="#fff7df" stroke-width="1.1" stroke-linecap="round"/>
+
+  <!-- Two raised cute little cat paws -->
+  <ellipse cx="34" cy="72.5" rx="5.2" ry="4.5" fill="#fae9d4" stroke="#7c5b3b" stroke-width="1.3"/>
+  <ellipse cx="62" cy="72.5" rx="5.2" ry="4.5" fill="#fae9d4" stroke="#7c5b3b" stroke-width="1.3"/>
+  <circle cx="34" cy="73.2" r="1.4" fill="#f1937f"/>
+  <circle cx="62" cy="73.2" r="1.4" fill="#f1937f"/>
+  <path d="M32 70.5l.5 1m3-1l-.5 1M60 70.5l.5 1m3-1l-.5 1" stroke="#f1937f" stroke-width="1.1" stroke-linecap="round"/>
+
+  <!-- Little four-point star glint near ear -->
+  <path d="M76 26l1.5 3.5L81 31l-3.5 1.5L76 36l-1.5-3.5L71 31l3.5-1.5Z" fill="#e1bb76"/>
+</svg>
