@@ -302,16 +302,15 @@ const DV = {
     const str = foeDef.str || (3 + danger * 3 + d.depth * 2);
     const foe = { id: 'tmp', kind: 'delve', name: foeDef.name, beast: !!foeDef.beast, big: !!foeDef.big, undead: !!foeDef.undead, dmg: foeDef.dmg || 1, poison: foeDef.poison || 0, str, hp: str, near: d.sid, tmp: true, x: p.x, y: p.y };
     d.lock = true; d.room = { ...d.room, opts: [] };
-    const res = this.fight(p, 'monster', foe, mod); // temporary foe: never enters the world simulation
-    const party = this.party(p);
-    setTimeout(() => {
+    this.fight(p, 'monster', foe, mod, (res) => {
       if (p.delve !== d || p.dead) return;
+      const party = this.party(p);
       d.lock = false;
       if (!res.win) { this.delveFail(p, `你们不敌${foe.name}，只能丢下行囊，拖着伤躯拼命逃出了遗迹。`); this.sendState(p); return; }
       if (why === 'boss') return this.delveBossWin(p, foe, res.slain, party);
       if (why === 'guard' && Math.random() < 0.5) { const g = this.delveGold(R, irand(5, 14) * (1 + 0.3 * d.depth)); d.gold += g; this.msg(p.uid, 'good', `你在${foe.name}的残骸间翻出了${D.money(g)}。`); }
       this.delveAdvance(p);
-    }, res.delay + 150);
+    });
   },
 
   delveBossWin(p, foe, slain, party) {

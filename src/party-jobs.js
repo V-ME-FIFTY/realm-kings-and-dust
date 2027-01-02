@@ -52,8 +52,8 @@ function availableJobsFor(game, sid) {
   const w = game.w;
   const s = sid != null ? w.st.settlements[sid] : null;
   if (!s) return list;
-  if ((s.prices?.grain || 1) >= 1.35 || (s.food != null && s.food < 35)) list.push(DYNAMIC_JOBS[0]);
-  if (s.siege || (s.danger || 0) >= 1.3 || Object.values(w.st.wars || {}).some(Boolean)) list.push(DYNAMIC_JOBS[1]);
+  if (s.famine || s.prices?.grain / D.GOODS.grain.base >= 1.35) list.push(DYNAMIC_JOBS[0]);
+  if (s.siege || w.atWarAny(s.owner)) list.push(DYNAMIC_JOBS[1]);
   if ((s.disease || 0) >= 0.08) list.push(DYNAMIC_JOBS[2]);
   return list;
 }
@@ -135,12 +135,15 @@ const commissions = {
     const done = job.enemy ? active.won : seen === team.members.length;
     const ready = !blocked && atGoal && done;
     const progress = !atGoal ? `全队前往${place}` : done ? '目标达成，等候交付' :
-      job.enemy ? `击退${job.enemy.name} · 0/1` : `已巡查 ${seen}/${team.members.length} 段田埂`;
+      job.enemy ? `击退${job.enemy.name} · 0/1` : `已巡查 ${seen}/${team.members.length} ${job.reliefDisease ? '口水井' : '段田埂'}`;
     let reason = blocked, action = null;
     if (!blocked) {
       if (atGoal && !job.enemy && !done) {
         if (active.checked.includes(p.uid)) reason = '你已巡查，等待其他队员。';
-        else action = { label: '巡查田埂', cmd: '巡查田埂' };
+        else {
+          const cmd = job.reliefDisease ? '巡查水井' : '巡查田埂';
+          action = { label: cmd, cmd };
+        }
       } else if (p.uid !== captain.uid) reason = `由队长${captain.name}带队行动。`;
       else if (!atGoal) action = { label: `前往${place}`, cmd: `去 ${place}` };
       else if (ready) action = { label: '交付领奖', cmd: '交付团队委托' };
@@ -161,19 +164,21 @@ const commissions = {
     if (!team) return;
     const active = team.job;
     const job = findJob(active.id);
-    const foe = { ...job.enemy, hp: job.enemy.str, kind: 'commission', tmp: true, x: p.x, y: p.y, near: p.sid };
+    const foe = { ...job.enemy, hp: job.enemy.str, kind: 'commission', sprite: job.enemy.beast ? 'boar' : 'gang', tmp: true, x: p.x, y: p.y, near: p.sid };
     for (const seat of team.members) this.msg(seat.uid, 'danger', job.call);
-    const result = this.fight(p, 'monster', foe);
-    if (team.job !== active) return; // A casualty can invalidate the roster during resolution.
-    active.won = result.win;
-    const outcome = job.journey ? '匪徒退散，清点行囊。' : '敌人已经退走。';
-    this.notifyParty(team, result.win ? `${outcome}队长可“交付团队委托”领取全队报酬。` : '暂且后退。整顿伤势后，可再次“迎战委托”。', result.win ? 'good' : 'bad');
+    this.fight(p, 'monster', foe, 1, (result) => {
+      if (team.job !== active) return; // A casualty can invalidate the roster during resolution.
+      active.won = result.win;
+      const outcome = job.journey ? '匪徒退散，清点行囊。' : '敌人已经退走。';
+      this.notifyParty(team, result.win ? `${outcome}队长可“交付团队委托”领取全队报酬。` : '暂且后退。整顿伤势后，可再次“迎战委托”。', result.win ? 'good' : 'bad');
+    });
   },
   cmdPartyInspect(p) {
-    const team = this.validPartyAction(p, '巡查田埂');
+    const wells = findJob(this.partyOf(p)?.job?.id)?.reliefDisease;
+    const team = this.validPartyAction(p, wells ? '巡查水井' : '巡查田埂');
     if (!team) return;
     team.job.checked.push(p.uid);
-    this.notifyParty(team, `${p.name}查过一段田埂。${this.partyProgress(p, team).progress}。`, 'good');
+    this.notifyParty(team, `${p.name}查过${wells ? '一口水井' : '一段田埂'}。${this.partyProgress(p, team).progress}。`, 'good');
   },
   cmdPartyDeliver(p) {
     const team = this.validPartyAction(p, '交付团队委托');
@@ -189,6 +194,7 @@ const commissions = {
       this.repS(m, p.sid, 4);
       this.gainXp(m, job.enemy ? 'combat' : 'survival', 4);
       if (this.sysHook) this.sysHook(m, 'contract', 1);
+      if (job.reliefDisease) m.fatigue = Math.max(0, (m.fatigue || 0) - 8);
       m._dirty = true;
       this.save(m);
     }
@@ -196,10 +202,6 @@ const commissions = {
     if (job.reliefDisease) {
       const S = this.w.st.settlements[p.sid];
       if (S) S.disease = Math.max(0, (S.disease || 0) - job.reliefDisease);
-      for (const seat of team.members) {
-        const m = this.players.get(seat.uid);
-        if (m) m.fatigue = Math.max(0, (m.fatigue || 0) - 8);
-      }
       extra = '当地疫气稍减，全队疲劳 -8。';
     }
     this.notifyParty(team, `【${job.title}】委托完成，全队每人领到${D.money(job.pay)}，当地声望 +4。${extra}`, 'good');

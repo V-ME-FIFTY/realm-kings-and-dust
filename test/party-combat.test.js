@@ -56,6 +56,120 @@ function withRandom(values, fn) {
   finally { Math.random = orig; }
 }
 
+const lastBattle = (entry) => entry.frames.findLast((f) => f.t === 'battle');
+const act = (game, entry, frame, key) => game.command(entry.p,
+  `${key ? '战中使用' : '战中掷骰'} ${frame.battleId} ${frame.roundNumber}${key ? ' ' + key : ''}`);
+
+test('Manual commission: private belt, one item per turn, owner and replay checks, deferred payout', async () => {
+  const { game, addPlayer, formParty } = freshEnv();
+  const a = addPlayer('a', '队长甲'), b = addPlayer('b', '猎人乙', 'hunter');
+  const team = formParty([a.p, b.p]);
+  for (const entry of [a, b]) await game.command(entry.p, '手动战斗');
+  a.p.items.push('fire_flask');
+  await game.command(a.p, '接受团队委托 1');
+  await game.command(a.p, '迎战委托');
+  const start = lastBattle(a);
+  assert.equal(start.phase, 'await_roll');
+  assert.deepEqual(start.rounds, []);
+  assert.equal(start.canAct, true);
+  assert.equal(lastBattle(b).canAct, false);
+  assert.equal(start.combatBag.find(x => x.key === 'fire_flask').count, 2);
+  assert.equal(lastBattle(b).combatBag.find(x => x.key === 'fire_flask').count, 1);
+  await act(game, b, start);
+  await act(game, b, start, 'fire_flask');
+  await game.command(a.p, '交付团队委托');
+  assert.equal(team.job.won, false);
+  assert.equal(lastBattle(b).score, 0);
+  await act(game, a, start, 'fire_flask');
+  await act(game, a, start, 'fire_flask');
+  assert.equal(lastBattle(a).score, 8);
+  assert.equal(lastBattle(a).canUseItem, false);
+  assert.equal(lastBattle(a).combatBag.find(x => x.key === 'fire_flask').count, 1);
+  game.d20 = () => ({ nat: 20, lucky: false });
+  await act(game, a, start);
+  const second = lastBattle(b);
+  assert.equal(second.roundNumber, 2);
+  assert.equal(second.canAct, true);
+  await act(game, a, start);
+  await act(game, b, start);
+  assert.equal(lastBattle(b).rounds.length, 1);
+  await act(game, b, second, 'fire_flask');
+  await act(game, b, second);
+  assert.equal(lastBattle(a).phase, 'finished');
+  assert.deepEqual(lastBattle(a).rounds, lastBattle(b).rounds);
+  assert.equal(team.job.won, true);
+  assert.equal(a.p._battle, undefined);
+  const gold = a.p.gold;
+  await game.command(a.p, '交付团队委托');
+  await act(game, b, second);
+  await game.command(a.p, '交付团队委托');
+  assert.equal(a.p.gold, gold + 12);
+});
+
+test('Combat-only recipes, invalid use and all three potions work only during the active turn', async () => {
+  const { game, addPlayer } = freshEnv();
+  const a = addPlayer('a', '试药人');
+  const { p } = a;
+  p.items = [];
+  p.gold = 500;
+  for (const k of ['healing_potion', 'fury_draught', 'ward_oil', 'fire_flask']) {
+    p.goods = { ...D.RECIPES[k].goods };
+    await game.command(p, '制作 ' + D.ITEMS[k].name);
+    await game.command(p, '使用 ' + D.ITEMS[k].name);
+    assert.ok(p.items.includes(k));
+  }
+  assert.ok(game.shopList(p).some(it => it.k === 'fire_flask'));
+  await game.command(p, '手动战斗');
+  game.fight(p, 'monster', { name: '古墓守卫', hp: 10, str: 10, tmp: true, undead: true });
+  await act(game, a, lastBattle(a), 'healing_potion');
+  assert.ok(p.items.includes('healing_potion'), 'no charge for a full-health attempt');
+  p.hp -= 45;
+  await act(game, a, lastBattle(a), 'healing_potion');
+  assert.equal(p.hp, game.maxHp(p) - 9);
+  assert.equal(lastBattle(a).itemFx.value, 36);
+  game.d20 = () => ({ nat: 11, lucky: false });
+  await withRandom([0.51], () => act(game, a, lastBattle(a)));
+  await act(game, a, lastBattle(a), 'ward_oil');
+  assert.equal(p._battle.info.guard, 0.28);
+  const bonus = p._battle.info.bonus;
+  await withRandom([0.51], () => act(game, a, lastBattle(a)));
+  await act(game, a, lastBattle(a), 'fury_draught');
+  assert.equal(p._battle.info.bonus, bonus + 3);
+  await act(game, a, lastBattle(a));
+  assert.equal(lastBattle(a).phase, 'finished');
+  assert.deepEqual(p.items, ['fire_flask']);
+});
+
+test('Shared foe is reserved, mid-round saves are skipped, disconnect rolls only offline turns and reconnect resumes', async () => {
+  const { game, addPlayer, formParty, w } = freshEnv();
+  const a = addPlayer('a', '队长甲'), b = addPlayer('b', '猎人乙', 'hunter'), c = addPlayer('c', '其他玩家');
+  formParty([a.p, b.p]);
+  for (const e of [a,b,c]) await game.command(e.p, '手动战斗');
+  const foe = { id: 'm1', name: '灰狼', kind: 'wolves', hp: 15, str: 15, x: a.p.x, y: a.p.y, near: 0 };
+  w.st.monsters[foe.id] = foe;
+  let saves = 0;
+  game.store.savePlayer = async () => { saves++; };
+  await game.command(a.p, '攻击 灰狼');
+  await game.command(c.p, '攻击 灰狼');
+  assert.equal(c.p._battle, undefined);
+  assert.ok(w.engagedFoes.has(foe));
+  await game.save(a.p);
+  assert.equal(saves, 0);
+  const ws = game.socks.get(a.p.uid);
+  await game.leave(a.p.uid, ws);
+  assert.equal(lastBattle(b).roundNumber, 2);
+  assert.equal(lastBattle(b).canAct, true);
+  await game.join(a.p.uid, ws, a.p);
+  await game.command(a.p, '手动战斗');
+  assert.equal(lastBattle(a).event, 'resume');
+  assert.equal(lastBattle(a).roundNumber, 2);
+  await game.leave(b.p.uid, game.socks.get(b.p.uid));
+  if (a.p._battle) await game.leave(a.p.uid, ws);
+  assert.ok(saves >= 2);
+  assert.equal(w.engagedFoes.has(foe), false);
+  assert.equal(b.p._battle, undefined);
+});
+
 test('Solo fight resolves synchronously and emits structured {t:"battle"} packet', () => {
   const { game, addPlayer } = freshEnv();
   const { p, frames } = addPlayer('solo', '独行剑客', 'squire', 0);

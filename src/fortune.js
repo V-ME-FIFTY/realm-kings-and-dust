@@ -323,8 +323,7 @@ const F = {
       const def = pick(DIG_GUARDS[tm.tier] || DIG_GUARDS[1]);
       const foe = { id: 'tmp', kind: 'dig', name: def.name, beast: !!def.beast, big: !!def.big, undead: !!def.undead, poison: def.poison || 0, str: def.str, hp: def.str, tmp: true, x: p.x, y: p.y };
       this.msg(p.uid, 'danger', `铁锹刚撬开腐木箱盖，阴影里便扑出了${def.name}！`);
-      const res = this.fight(p, 'monster', foe, 1);
-      setTimeout(() => {
+      this.fight(p, 'monster', foe, 1, (res) => {
         if (p.dead) return;
         if (res.win) {
           this.awardTreasure(p, tm, c.nat === 20);
@@ -335,7 +334,7 @@ const F = {
           this.msg(p.uid, 'bad', '你没能守住刚挖开的宝坑，狼狈退走。藏宝图上的位置已标实，伤好再来夺宝吧！');
         }
         this.sendState(p);
-      }, res.delay + 150);
+      });
       return;
     }
     this.awardTreasure(p, tm, c.nat === 20);

@@ -951,6 +951,7 @@ class World {
   }
 
   ambushCaravan(g, c) {
+    if (this.engagedFoes?.has(g)) return;
     const escortPower = (this.escortPower && this.escortPower(c)) || 0;
     const cp = (c.guards * 1.0 + escortPower) * rng.float(0.6, 1.4);
     const gp = g.men * 1.1 * rng.float(0.6, 1.4);
@@ -1012,6 +1013,7 @@ class World {
   moveGangs() {
     for (const gid in this.st.gangs) {
       const g = this.st.gangs[gid];
+      if (this.engagedFoes?.has(g)) continue;
       if (!rng.chance(0.08)) continue;
       const opts = [];
       for (const [dx, dy] of WG.N8) {
@@ -1025,6 +1027,7 @@ class World {
   patrolsDay() {
     for (const gid in this.st.gangs) {
       const g = this.st.gangs[gid];
+      if (this.engagedFoes?.has(g)) continue;
       const age = (this.st.time - g.born) / D.MIN_PER_DAY;
       if (age < 3) continue;
       // villages get raided by big gangs
@@ -1062,6 +1065,7 @@ class World {
     const m = this.month; const summer = m >= 3 && m <= 9;
     for (const mid in this.st.monsters) {
       const mo = this.st.monsters[mid]; const M = D.MONSTERS[mo.kind];
+      if (this.engagedFoes?.has(mo)) continue;
       if (!M || mo.tmp) { delete this.st.monsters[mid]; continue; } // stale temporary foes from older saves
       if ((summer && M.summerDespawn && rng.chance(M.summerDespawn)) || (M.despawn && rng.chance(M.despawn))) { delete this.st.monsters[mid]; continue; }
       for (const s of this.geo.settlements) {
@@ -1076,7 +1080,7 @@ class World {
   }
   moveMonsters() {
     for (const mid in this.st.monsters) {
-      const mo = this.st.monsters[mid]; if (!rng.chance(0.05)) continue;
+      const mo = this.st.monsters[mid]; if (this.engagedFoes?.has(mo) || !rng.chance(0.05)) continue;
       const [dx, dy] = rng.pick(WG.N8); const x = mo.x + dx, y = mo.y + dy;
       if (this.passable(x, y) && this.sAt(x, y) == null && Math.max(Math.abs(x - mo.hx), Math.abs(y - mo.hy)) <= 4) { mo.x = x; mo.y = y; }
     }

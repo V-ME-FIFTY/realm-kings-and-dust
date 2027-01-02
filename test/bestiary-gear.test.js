@@ -45,9 +45,9 @@ test('1. Expanded monsters, items, recipes and delve/fortune pools are complete 
   for (const [, v] of equip) bySlot[v.slot] = (bySlot[v.slot] || 0) + 1;
 
   assert.equal(Object.keys(D.MONSTERS).length, 30);
-  assert.equal(items.length, 124);
+  assert.equal(items.length, 128);
   assert.equal(equip.length, 106);
-  assert.equal(consumables.length, 18);
+  assert.equal(consumables.length, 22);
   assert.deepEqual(bySlot, {
     weapon: 37,
     armor: 14,
@@ -57,7 +57,7 @@ test('1. Expanded monsters, items, recipes and delve/fortune pools are complete 
     mount: 9,
     relic: 17,
   });
-  assert.equal(Object.keys(D.RECIPES).length, 26);
+  assert.equal(Object.keys(D.RECIPES).length, 30);
 
   const relicKeys = items.filter(([, v]) => v.slot === 'relic').map(([k]) => k).sort();
   assert.deepEqual([...D.RELIC_KEYS].sort(), relicKeys);

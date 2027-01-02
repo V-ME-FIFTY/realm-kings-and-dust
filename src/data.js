@@ -108,6 +108,10 @@ const RACE_KEYS = Object.keys(RACES);
 // crit: natural roll needed for a critical (default 20). bane: +2 vs 'beast'/'big'/'undead' monsters or 'men' (bandits);
 // may be an array. guard: fraction of damage parried. ranged: +3 (or rangedBonus) on the first combat round. twoHanded: no shield. heavy: slows travel.
 const ITEMS = {
+  healing_potion: { name: '生命药水', slot: null, price: 38, tier: 1, consumable: true, battle: 'heal', heal: 36, desc: '立即恢复 36 点生命' },
+  fury_draught: { name: '铁血药剂', slot: null, price: 42, tier: 2, consumable: true, battle: 'buff', atkBonus: 3, desc: '本场攻击掷骰 +3，不能叠加' },
+  ward_oil: { name: '石肤圣油', slot: null, price: 36, tier: 2, consumable: true, battle: 'buff', guard: 0.28, undeadBane: 2, desc: '本场减伤 28%，对亡灵掷骰 +2，不能叠加' },
+  fire_flask: { name: '火油瓶', slot: null, price: 32, tier: 1, consumable: true, battle: 'throw', blast: 8, desc: '掷向敌阵，我方战势 +8' },
   dagger: { name: '匕首', slot: 'weapon', atk: 3, price: 18, tier: 1, crit: 19 },
   shortsword: { name: '短剑', slot: 'weapon', atk: 6, price: 30, tier: 1, guard: 0.1 },
   spear: { name: '长矛', slot: 'weapon', atk: 6, price: 40, tier: 1, bane: 'beast' },
@@ -248,6 +252,10 @@ const SLOT_NAMES = { weapon: '武器', armor: '护甲', helmet: '头盔', shield
 
 // ------------------------------------------------------------------ crafting & estates
 const RECIPES = {
+  healing_potion: { name: '生命药水', goods: { herbs: 2, ale: 1 }, gold: 3, out: ['healing_potion'], skill: 'survival', desc: '战斗专用 · ' + ITEMS.healing_potion.desc },
+  fury_draught: { name: '铁血药剂', goods: { herbs: 1, meat: 2, ale: 1 }, gold: 5, out: ['fury_draught'], skill: 'survival', desc: '战斗专用 · ' + ITEMS.fury_draught.desc },
+  ward_oil: { name: '石肤圣油', goods: { herbs: 1, salt: 1 }, gold: 6, out: ['ward_oil'], skill: 'survival', desc: '战斗专用 · ' + ITEMS.ward_oil.desc },
+  fire_flask: { name: '火油瓶', goods: { ale: 2, cloth: 1 }, gold: 3, out: ['fire_flask'], skill: 'combat', desc: '战斗专用 · ' + ITEMS.fire_flask.desc },
   torch: { name: '火把×2', out: ['torch', 'torch'], goods: { timber: 1 }, gold: 0, desc: '削木浸脂制成两支火把（深入古遗迹照明，探索拆阱+2）' },
   bandage: { name: '绷带×2', out: ['bandage', 'bandage'], goods: { cloth: 1 }, gold: 0, desc: '将一匹布裁成两卷干净绷带' },
   antidote: { name: '解毒散', out: ['antidote'], goods: { herbs: 1, salt: 1 }, gold: 0, skill: 'survival', desc: '草药配盐炼制解毒散（立解蛛毒与蛇虫之毒）' },

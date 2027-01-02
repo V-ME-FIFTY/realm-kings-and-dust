@@ -365,6 +365,57 @@ async function checkPartnerName(page, id, expected) {
   check(names.every(name => name.trim() === expected), `${id} 伙伴名应为 ${expected}，实际为 ${JSON.stringify(names)}`);
 }
 
+async function playTeamBattle(pageA, pageB, firstFight, snap) {
+  const pages = [pageA, pageB];
+  const stage = '#battleRoot .bt-overlay:not(.bt-hidden) .bt-stage';
+  const active = '.bt-roll-cta:enabled';
+  const waitBoth = (selector) => Promise.all(pages.map(page =>
+    page.waitForSelector(`${stage} ${selector}`, { timeout: 9000 })));
+  await waitBoth('.bt-roll-cta');
+  for (const page of pages) {
+    await checkFits(page, '.bt-duel-stage');
+    for (const side of ['is-hero', 'is-foe']) {
+      check(await page.locator(`.bt-fighter.${side} .bt-portrait svg`).isVisible(), `缺少 ${side} 立绘`);
+    }
+  }
+
+  for (let i = 0; i < 3; i++) {
+    const player = pages[i % 2], spectator = pages[(i + 1) % 2];
+    check(await player.locator(active).isVisible(), `第 ${i + 1} 轮未轮到预期主攻手`);
+    check(await spectator.locator('.bt-roll-cta').isDisabled(), '队友越权掷骰');
+    check(!await spectator.locator('.bt-item-chip:enabled').count(), '队友越权使用道具');
+    if (firstFight && i < 2) {
+      await snap(player, i === 0 ? '03-desktop-turn.png' : '03-mobile-turn.png');
+      const flask = player.locator('.bt-item-chip[data-item="fire_flask"]:enabled');
+      await flask.click({ timeout: 4000 });
+      await waitBoth('.bt-duel-stage.fx-fire');
+      check(!await player.locator('.bt-item-chip:enabled').count(), '同一轮仍可重复使用道具');
+      check(await player.locator('.bt-action-note').textContent() === await spectator.locator('.bt-action-note').textContent(), '道具效果未同步');
+    }
+    if (firstFight && i === 0) {
+      const button = player.locator(active);
+      await button.focus();
+      await player.keyboard.down('Space');
+      await player.waitForSelector('.bt-roll-cta.is-charging', { timeout: 2000 });
+      await player.keyboard.up('Space');
+    } else if (player === pageB) await player.locator(active).tap();
+    else await player.locator(active).click();
+    await waitBoth('[data-action="skip"]:has-text("跳过动画")');
+    if (firstFight && i === 0) {
+      await sleep(350);
+      await snap(pageA, '03-desktop-battle-d20.png');
+      await pageA.click('#battleRoot button[data-action="skip"]');
+      await pageB.waitForSelector('.bt-duel-stage:is(.fx-slash,.fx-claw,.fx-arrow)', { timeout: 6500 });
+    }
+    await waitBoth(':is(.bt-roll-cta,.bt-outcome)');
+    if (await pageA.locator('.bt-outcome').isVisible()) {
+      check(await pageB.locator('.bt-outcome').isVisible(), '甲乙战斗结算状态不同');
+      return i + 1;
+    }
+  }
+  throw new Error('双人战斗三轮后仍未结算');
+}
+
 async function readBattleSnapshot(page) {
   // Click skip if currently playing
   const skipBtn = page.locator('#battleRoot button[data-action="skip"]');
@@ -1083,20 +1134,12 @@ async function main() {
 
       let wonBattle = false;
       let battleSyncDetail = '';
-      let firstBattleShotTaken = false;
 
       for (let attempt = 1; attempt <= 5; attempt++) {
         // Trigger fight
         await pageA.locator('#tab-jobs button[data-cmd="迎战委托"]').first().click();
 
-        // Both desktop A and mobile B MUST open #battleRoot overlay simultaneously
-        await Promise.all([
-          pageA.waitForSelector('#battleRoot .bt-overlay:not(.bt-hidden) canvas.bt-die-canvas', { timeout: 8000 }),
-          pageB.waitForSelector('#battleRoot .bt-overlay:not(.bt-hidden) canvas.bt-die-canvas', { timeout: 8000 }),
-        ]);
-
-        // Wait a beat for 3D D20 animation frame to render onto canvas
-        await sleep(350);
+        const played = await playTeamBattle(pageA, pageB, attempt === 1, snap);
         const canvasA = await checkBattleCanvasNonEmpty(pageA);
         const canvasB = await checkBattleCanvasNonEmpty(pageB);
         check(
@@ -1112,16 +1155,11 @@ async function main() {
         const bLeaderBtns = await pageB.locator('#battleRoot [data-enc-opt], #battleRoot [data-cmd="迎战委托"], #battleRoot [data-cmd="交付团队委托"]').count();
         check(bLeaderBtns === 0, `非队长乙在战斗页中误显示了队长操作按钮 (count=${bLeaderBtns})`);
 
-        if (!firstBattleShotTaken) {
-          await snap(pageA, '03-desktop-battle-d20.png');
-          firstBattleShotTaken = true;
-        }
-
-        // Skip animation and inspect every round on both A and B
+        // Inspect every round on both A and B.
         const snapA = await readBattleSnapshot(pageA);
         const snapB = await readBattleSnapshot(pageB);
 
-        check(snapA.tabCount > 0, '战斗回合数为 0');
+        check(snapA.tabCount === played && played >= 2, '手动掷骰轮次与战报不符');
         check(snapA.title === snapB.title, `甲乙最终胜负不一致: A=${snapA.title} vs B=${snapB.title}`);
         check(snapA.scoreBadge === snapB.scoreBadge, `甲乙最终优势不一致: A=${snapA.scoreBadge} vs B=${snapB.scoreBadge}`);
         check(snapA.rounds.length === snapB.rounds.length, `甲乙回合数不一致: A=${snapA.rounds.length} vs B=${snapB.rounds.length}`);
@@ -1221,12 +1259,12 @@ async function main() {
 
       record(
         '5.jobs-battle-d20',
-        '团队委托校验 + 双人暮色巡防联机3D D20战斗同步 + 跳过/回看 + 交付领奖',
+        '双人暮色巡防、轮流掷骰、战中腰包、跳过与回看、交付领奖',
         true,
         `${battleSyncDetail}; 双方各+12银, 重复交付被拒且不可重复领奖` + (hiddenDeliverBtns > 0 ? ` (注: #promptBar.hidden 隐藏态保留了旧DOM子节点=${hiddenDeliverBtns})` : '')
       );
     } catch (e) {
-      record('5.jobs-battle-d20', '团队委托校验 + 双人暮色巡防联机3D D20战斗同步 + 跳过/回看 + 交付领奖', false, e.message);
+      record('5.jobs-battle-d20', '双人暮色巡防、轮流掷骰、战中腰包、跳过与回看、交付领奖', false, e.message);
     }
 
     // ======================================================================

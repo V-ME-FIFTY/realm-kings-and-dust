@@ -63,6 +63,7 @@ class Game {
     world.onDay = () => {
       for (const p of [...this.players.values()]) {
         if (p.dead || !p._online) continue;
+        if (p._battle) { p._battle.newDay = true; continue; }
         try { this.serviceDay(p); this.lifeDay(p); this.accrueEstates(p); } catch (e) { console.error('onDay player', e); }
       }
     };
@@ -80,7 +81,7 @@ class Game {
     for (const ws of this.socks.values()) if (ws.readyState === 1) ws.send(s);
     for (const ws of this.spectators) if (ws.readyState === 1) ws.send(s);
   }
-  playersAt(x, y, except) { return [...this.players.values()].filter((p) => p.x === x && p.y === y && p.uid !== except && !p.dead); }
+  playersAt(x, y, except) { return [...this.players.values()].filter((p) => p._online && p.x === x && p.y === y && p.uid !== except && !p.dead); }
   onLocal(x, y, text, r) {
     for (const p of this.players.values()) if (Math.max(Math.abs(p.x - x), Math.abs(p.y - y)) <= r) this.msg(p.uid, 'event', text);
   }
@@ -112,7 +113,7 @@ class Game {
     for (const [k, v] of Object.entries(R.skills || {})) skills[k] = Math.max(0, (skills[k] || 0) + v);
     const p = {
       uid, name, bg, race, created: Date.now(), x: s.x, y: s.y, sid: s.id, home: s.id,
-      hp: R.hp, hunger: 20, fatigue: 10, gold: B.gold, goods: { ...B.goods }, items: [], relics: [],
+      hp: R.hp, hunger: 20, fatigue: 10, gold: B.gold, goods: { ...B.goods }, items: ['fire_flask', 'healing_potion'], relics: [],
       equip: { weapon: null, armor: null, helmet: null, shield: null, cloak: null, mount: null, relic: null }, skills,
       xp: { combat: 0, trade: 0, speech: 0, survival: 0 }, rep: { s: {}, f: {} },
       travel: null, busy: null, enc: null, contracts: [], letters: [], escort: null, leader: null, partyPaid: {},
@@ -137,7 +138,11 @@ class Game {
     o.lastSeen = Date.now();
     return o;
   }
-  async save(p) { try { await this.store.savePlayer(p.uid, this.serialize(p)); p._dirty = false; } catch (e) { console.error('save player', e.message); } }
+  async save(p) {
+    // A mid-turn HP <= 0 is provisional. Resolve knockouts and loot before persisting.
+    if (p._battle) { p._dirty = true; return; }
+    try { await this.store.savePlayer(p.uid, this.serialize(p)); p._dirty = false; } catch (e) { console.error('save player', e.message); }
+  }
 
   async join(uid, ws, data, intro) {
     const old = this.socks.get(uid);
@@ -145,7 +150,15 @@ class Game {
     this.socks.set(uid, ws); this.spectators.delete(ws);
     let p = this.players.get(uid);
     if (!p) { p = data; this.players.set(uid, p); }
-    p._online = true; this.byName.set(p.name, uid);
+    p._online = true; p._manualBattle = false; this.byName.set(p.name, uid);
+    if (p._battle) {
+      // Keep the original participant and dungeon lock on a socket reconnect.
+      this.send(uid, { t: 'joined', name: p.name });
+      this.sendFog(p, true);
+      this.notifyPartyPresence(p, true);
+      this.sendState(p);
+      return;
+    }
     this.ensureLife(p);
     this.restoreParty(p);
     this.accrueEstates(p);
@@ -193,8 +206,18 @@ class Game {
     this.notifyPartyPresence(p, false);
     this.clearFriendRequests(p);
     this.syncFriendProfile(p);
+    if (p._battle) {
+      // Keep the same combatant available for reconnect until the last turn.
+      this.byName.delete(p.name);
+      this.handleBattleLeave(p);
+      return;
+    }
+    await this.saveAndRemove(p);
+  }
+  async saveAndRemove(p) {
+    const uid = p.uid;
     await this.save(p);
-    if (this.socks.has(uid)) return; // reconnected while saving
+    if (this.socks.has(uid) || this.players.get(uid) !== p) return; // reconnected while saving
     this.players.delete(uid); this.byName.delete(p.name);
   }
 
@@ -264,7 +287,7 @@ class Game {
     const itemCounts = {};
     for (const k of p.items || []) itemCounts[k] = (itemCounts[k] || 0) + 1;
     const items = Object.entries(itemCounts).filter(([k]) => D.ITEMS[k]).map(([k, count]) => ({
-      key: k, name: D.ITEMS[k].name, count, slot: D.ITEMS[k].slot, usable: !!D.ITEMS[k].consumable,
+      key: k, name: D.ITEMS[k].name, count, slot: D.ITEMS[k].slot, usable: !!D.ITEMS[k].consumable && !D.ITEMS[k].battle,
     }));
     const goods = Object.entries(p.goods || {}).filter(([k, v]) => v > 0 && D.GOODS[k]).map(([k, count]) => ({
       key: k, name: D.GOODS[k].name, count, food: !!D.GOODS[k].food,
@@ -344,7 +367,7 @@ class Game {
   }
   updatePlayer(p, dt) {
     const w = this.w; const hours = dt / 60;
-    if (p.dead) return;
+    if (p.dead || p._battle) return;
     this.updateService(p, dt);
     this.updateSick(p, hours);
     if (p.dead) return;
@@ -448,6 +471,7 @@ class Game {
     const w = this.w; const night = w.hour < 5 || w.hour >= 21;
     const partySize = group.length;
     for (const g of Object.values(w.st.gangs)) {
+      if (w.engagedFoes?.has(g)) continue;
       if (p.travel?.passed?.includes(g.id)) continue;
       const d = Math.max(Math.abs(g.x - p.x), Math.abs(g.y - p.y)); if (d > 1) continue;
       const chance = clamp((0.35 + g.men / 40 - p.skills.survival * 0.05 - (partySize - 1) * 0.04 + (night ? 0.1 : 0) - (d === 1 ? 0.15 : 0)) * (this.race(p).sneak || 1) * (this.fortuneSneak ? this.fortuneSneak(p) : 1), 0.05, 0.9);
@@ -455,6 +479,7 @@ class Game {
       if (d === 0 || Math.random() < 0.5) this.msg(p.uid, 'event', `你远远看见${w.dirName(p.x, p.y, g.x, g.y)}方有一群形迹可疑的武装人员，大约${Math.round(g.men / 5) * 5 || g.men}人。他们似乎没注意到你。`);
     }
     for (const m of Object.values(w.st.monsters)) {
+      if (w.engagedFoes?.has(m)) continue;
       if (m.x !== p.x || m.y !== p.y) continue;
       const M = D.MONSTERS[m.kind]; const enc = M ? M.enc[night ? 1 : 0] : 0.5;
       if (Math.random() < enc) { this.startEncounter(p, 'monster', m); return; }
@@ -678,6 +703,10 @@ class Game {
     }
     if (D.DIRS[text.toLowerCase()] && !verb) { verb = 'move'; arg = text; }
     if (!verb) return this.msg(p.uid, 'err', `听不懂“${text}”。输入“帮助”查看指令。`);
+    if (verb === 'manualBattle') return this.cmdManualBattle(p);
+    if (p._battle && !['battleRoll', 'battleItem', 'status', 'inv', 'map', 'who', 'help', 'say', 'shout', 'tell', 'gchat', 'partyChat', 'party'].includes(verb)) {
+      return this.msg(p.uid, 'err', '正在交战，请打开战斗页继续掷骰。');
+    }
     if (p.dead) {
       if (['lineage', 'help', 'who', 'shout', 'chronicle', 'gchat', 'friends'].includes(verb)) { /* allowed */ } else { this.msg(p.uid, 'err', '你已经死了。请为家族选择一位继承人。'); return this.resendDied(p); }
     }
@@ -896,6 +925,7 @@ class Game {
     return list;
   }
   itemDesc(it) {
+    if (it.battle) return '战斗专用 · ' + it.desc;
     const t = [];
     if (it.atk) t.push((it.slot === 'mount' ? '冲锋+' : '攻') + it.atk);
     if (it.def) t.push('防' + it.def);
@@ -1192,6 +1222,7 @@ class Game {
     if (p.sid == null && arg) {
       const outlaw = this.playersAt(p.x, p.y, p.uid).find((o) => o.name === arg && w.st.bounties && w.st.bounties[o.uid]);
       if (outlaw) {
+        if (outlaw._battle) return this.msg(p.uid, 'err', '对方正在交战。');
         if (this.partyOf(p) && this.partyOf(p) === this.partyOf(outlaw)) return this.msg(p.uid, 'err', '不能缉拿自己的队友。');
         const b = w.st.bounties[outlaw.uid];
         const mod = Math.round(clamp((this.power(p) - this.power(outlaw)) / 4, -8, 8));
@@ -1225,6 +1256,7 @@ class Game {
     ];
     if (!targets.length) return this.msg(p.uid, 'err', '附近没有可以攻击的目标。（先“搜索”找到强盗或野兽的位置，再走到它旁边）');
     const t = targets.find((x) => arg && x.name.includes(arg)) || targets[0];
+    if (w.engagedFoes?.has(t.ref)) return this.msg(p.uid, 'err', '对方正在交战。');
     if (t.kind === 'gang') { t.ref.x = p.x; t.ref.y = p.y; }
     this.msg(p.uid, 'danger', `你${this.party(p).length > 1 ? '和同伴们' : ''}向${t.name}发起了攻击！`);
     p.travel = null;
@@ -1326,12 +1358,13 @@ class Game {
     const s = this.players.get(of.from); if (s) this.msg(s.uid, 'sys', `${p.name}拒绝了你的开价（${of.label}，${D.money(of.price)}）。`);
   }
   cmdWho(p) {
-    const list = [...this.players.values()].map((o) => `${o.name}（${this.race(o).name}·${D.BACKGROUNDS[o.bg]?.name}）`);
+    const list = [...this.players.values()].filter(o => o._online).map((o) => `${o.name}（${this.race(o).name}·${D.BACKGROUNDS[o.bg]?.name}）`);
     this.msg(p.uid, 'sys', `当前在线的冒险者（${list.length}人）：\n${list.join('、')}`);
   }
 }
 
 Game.VERBS = {
+  手动战斗: 'manualBattle', 战中掷骰: 'battleRoll', 战中使用: 'battleItem', 巡查水井: 'partyInspect',
   帮助: 'help', help: 'help', '?': 'help', '？': 'help', h: 'help',
   看: 'look', 观察: 'look', l: 'look', look: 'look',
   状态: 'status', 属性: 'status', st: 'status', status: 'status',

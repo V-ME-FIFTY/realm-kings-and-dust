@@ -1,7 +1,7 @@
 # 📜 《列王与尘土》项目技术与运维交接文档（v2.6.0 · 本地升级整合版）
 
 > [!NOTE]
-> **本地改版与线上版本说明**：当前工作区已整合 7 项玩法与体验升级（时间流速与生存优化、即时赶路与护送结算、联机组队与 4 项团队委托、多人轮流主攻与 3D D20 独立战斗页、伙伴 AI 助手与 4 家 BYOK、铁杉铜金大字美学、双端 E2E 验收）。线上 Cloud Run 现有运行版本 `realm-00009-kfs` 仍为升级前的历史快照，**尚未自动部署本次本地改动**；发布前须先完整通过 `npm test` 与 `node tools/ui-smoke.mjs`。
+> 当前工作区已整合时间流速与生存优化、即时赶路与护送结算、联机组队与常驻和动态团队委托、逐轮手动 D20 战斗、伙伴 AI 助手与 4 家 BYOK、铁杉铜金大字界面及双端验收。历史 Cloud Run 版本为 `realm-00009-kfs`。提交到 GitHub 后需单独确认线上版本，发布前须完整通过 `npm test` 与 `node tools/ui-smoke.mjs`。
 
 > [!CAUTION]
 > **新开对话前的环境隔离必读提醒**：  
@@ -44,7 +44,7 @@ flowchart TD
   W --- TR["src/terrain.js (动态地形变迁 + 枯萎蔓延主线)"]
   W --- D["src/data.js (生物群系/商品/种族/出身/7槽装备/怪物/时间常量)"]
   G --- TV["src/travel.js (估程预览/即时赶路/护送即时结算 escortNow)"]
-  G --- PT["src/party.js + src/party-jobs.js (联机组队/会合/队聊/4项团队委托)"]
+  G --- PT["src/party.js + src/party-jobs.js (组队/会合/队聊/常驻与动态委托)"]
   G --- CB["src/combat.js (轮流主攻 D20 战斗同步 + {t:'battle'}/{t:'roll'})"]
   G --- ML["src/military.js (参军随军/守城/军功晋升)"]
   G --- LN["src/lineage.js (衰老/疾病/永久死亡/子嗣继承/保护期)"]
@@ -67,14 +67,14 @@ flowchart TD
   - `src/game.js`：角色状态、`sendState`、`Game.VERBS` 最长中文前缀匹配、遭遇触发、`catalog` / `route` 指令、护送与市场/店铺处理。
   - `src/travel.js`（**新增**）：路线规划 `plan`、私密副本估程 `estimate`（准确模拟吃口粮减重与疲劳拖速）、即时赶路 `travelNow`（沿路即时扣体况/点亮迷雾/遇敌暂停续行，绝不推进共享世界时钟）、护送商队即时结算 `escortNow`（含 `c._resolving`、`p._escortSettling`、`c._settled` 防重入与防重复领赏锁）。
   - `src/party.js`（**新增**）：持久化队伍（`world.st.parties`）、内存索引 `this.teams`、2 分钟临时邀请/入队申请（`INVITE_LIFE = 120000`）、同地自动跟随与异地 `会合`、队聊、离队/解散、断线重连保留与 `restoreParty` 成员身份一致性校验。
-  - `src/party-jobs.js`（**新增**）：4 项限定人数与出身职业的团队委托（`1.暮色巡防` / `2.林地伏击` / `3.救济车队` / `4.勘查麦田`）、服务端实时校验 `partyRequirement`、`team.job = null` 先消费再发奖、`p.partyPaid[job.id] = w.day` 每日每人防重复领奖。
-  - `src/combat.js`（**升级**）：同步结算 3 回合起（多人队扩至 `Math.max(3, party.length)` 回合）的轮流主攻 D20 战斗；跳倒地队友顺延下一存活者；同 tick 同步处理倒地/抢劫/撤退与 `detachParty`；向所有参战队员下发完全一致的结构化 `{ t: 'battle' }` 与非阻塞 `{ t: 'roll' }` 消息。
+  - `src/party-jobs.js` 提供四项常驻团队委托。当地缺粮、战乱和疫病可分别触发急粮驰援、边防清剿和防疫巡诊。服务端用 `partyRequirement` 实时校验，交付时先清空 `team.job` 再发奖，用 `p.partyPaid[job.id] = w.day` 防止同一玩家当天重复领奖。
+  - `src/combat.js` 与 `src/battle-turns.js` 共用逐回合生成器。新版客户端加入时发送「手动战斗」，全员启用后才逐轮等待主攻手操作。混入旧客户端时按相同规则一次结算。每轮限用一件战斗专用道具，主攻手离线或超时 60 秒自动代掷当前回合，战局未结束可重连。战局只保存在内存里，服务器正常关闭时先结算剩余回合再存档。
   - `src/companion.js`（**新增**）：伙伴服务端服务（`createCompanionService`），支持 `byok` / `default` / `local` 三级模式；`buildVisibleContext` 严格镜像玩家自身可见状态（宝图仅暴露模糊圆心 `cx, cy`）；4 家官方固定端点白名单与 4 套伙伴人设；单连接并发=1、限流、超时中止与响应体 64 KB 上限。
   - `src/lineage.js`（**升级**）：衰老、病痛、永久死亡与继承；新手免死保护调至 `PROTECT_DAYS = 30`、继承人 `HEIR_PROTECT_DAYS = 7`；下调 `DEATH_P` 致死率；`updateSick` 放缓掉血并设 15% 生命保底；阵亡时调用 `detachParty` 并清理遗留状态。
   - 其余既有模块：`src/military.js`、`src/society.js`、`src/guilds.js`、`src/activities.js`、`src/delve.js`、`src/fortune.js`、`src/narrator.js`。
 - **前端（`public/`）**：
   - `public/index.html`、`public/style.css`、`public/app.js`：铁杉深绿黑（`#101b1d`）+ 铜金（`#e1bb76`）零紫色大字美学（基准 `17px`）、情境选项按钮、`#sheet` 市场/店铺交互弹窗、地图选点估程卡、队伍与委托面板（2 秒状态推送保护队聊输入焦点）、本地多槽位 `localAuth` 下拉与 `?dev=<id>` 直进、360px 手机窄屏适配、Web Audio 合成器。
-  - `public/battle.js`、`public/battle.css`、`public/battle-valley.svg`（**新增**）：独立 3D 二十面体 D20 战斗页（物理对立面之和=21，Canvas 2D 透视投影与弹跳，按服务端 `nat` 确定性落面）、纯状态机 `createBattleController`、1x/2x 倍速、跳过/重播、逐回合回看定格、非阻塞 `{ t: 'roll' }` 检定浮条（含平局 `tie`）。
+  - `public/battle.js` 的 `createBattleController` 负责主攻手、腰包与战报交互。Canvas 按服务端 `nat` 确定 D20 落面，`public/battle-sprites.js` 提供人物、怪物与道具 SVG，`public/battle.css` 控制蓄力、攻击与受击动画。倍速和跳过只影响播放，战后可以重播或定格查看任意回合。
   - `public/onboarding.js` 在首次可玩状态显示三步新手引导，支持跳过、直接开始、从指南重看或调用 `companion.openSettings()` 打开可选密钥设置。引导本身不接收或校验密钥。
   - `public/companion.js` 和 `public/companion.css` 负责伙伴面板、点击互动、切换形象、改名与个人 API 设置。默认代号为 Gpt、Deepseek、Gemini、Claude。改名不影响服务商，恢复默认只清除当前伙伴昵称。`reset()` 在切身份、被踢或换继承人时清空对话与密钥。
   - `joined` 时为引导和伙伴设置同一身份标识（本地槽位 `local:<slot>` 或 Firebase 账号 `firebase:<uid>`）。浏览器分别用 `realm.onboarding.v1:<ownerId>` 和 `realm.companion.name.<ownerId>.<petId>` 记录引导状态与昵称，均不跨设备同步。不要在这些记录里写入密钥或聊天内容。
@@ -96,7 +96,8 @@ WS 路径 `/ws`，单帧 `maxPayload = 16 KB`，心跳间隔 25s。原有 `auth`
 | `route` | S → C | `sx, sy, x, y, sid, dest, path, steps, hunger, fatigue, rations, danger, visited, teleportCost, canAffordTeleport, teleportBlock, error?` | 由指令 `估程 <目标>` 触发，地图显示步行消耗与已到访地点的传送报价。 |
 | `state.p` | S → C | `visited, portalCosts, teleportBlock, friendsInfo` | 角色保存到访地点 ID，服务端按当前位置算价并在执行时校验。双向好友关系保存在世界的 `friends` 中，申请仅在内存保留 3 分钟。 |
 | `catalog` | S → C | `kind: 'market' \| 'shop'`, `sid`, `rows[]` | 由指令 `市场` / `商店` 触发，前端打开 `#sheet` 交互弹窗，支持一键买 1/买 5/卖 1/全卖/购买装备。 |
-| `battle` | S → C | `kind`, `enemy: {name, power}`, `allies[]`, `power`, `odds`, `tags[]`, `rounds[]`, `win`, `slain`, `score`, `aftermath[]` | 战斗同步结算后向所有参战队员下发完全一致的战报，驱动 `public/battle.js` 3D D20 动画播放与逐轮回看；每轮含 `actor`（主攻手）、`player`/`enemy` 骰点、`margin`/`score` 与 `allies` 血量快照。 |
+| `battle` | S → C | `kind`, `enemy`, `allies[]`, `power`, `odds`, `tags[]`, `rounds[]`, `win`, `slain`, `score`, `aftermath[]` | 队员共享已结算的回合记录。交互模式另有 `mode: 'interactive'`、`battleId`、`phase`、`event`、`roundNumber`、`nextActor`。每人只收到自己的 `canAct`、`canUseItem` 和 `combatBag`。 |
+| `cmd` | C → S | `战中使用 <battleId> <roundNumber> <key>` 或 `战中掷骰 <battleId> <roundNumber>` | 服务端校验战局、主攻手和当前回合。使用道具成功会广播 `itemFx`，等待同一主攻手掷骰。 |
 | `roll` | S → C | `label`, `nat`, `bonus`, `total`, `dc`, `ok`, `tie?`, `lucky?` | 非战斗 D20 检定（逃跑、谈判、酒馆赌骰等），前端以非阻塞浮条展示，不打断已打开的战斗舞台。 |
 | `companion` | C ↔ S | C→S: `action: 'status' \| 'ask' \| 'test'`, `reqId`, `question?`, `petName?`, `petStyle?`, `provider?`, `model?`, `apiKey?`<br>S→C: `kind: 'status' \| 'reply' \| 'test' \| 'error'`, `reqId`, `mode?` (`byok`/`default`/`local`), `text?`, `fallback?`, `fallbackReason?`, `notice?`, `mood?`, `providers?` | 伙伴私密问答与 BYOK 连通测试；严格仅回传请求方当前合法入场 socket，绝不广播他人。 |
 

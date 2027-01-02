@@ -1,4 +1,6 @@
-// Combat is already resolved on the server. The only clock here is for replay.
+import { fighter, potion } from './battle-sprites.js';
+
+// Only the server rolls dice. Timing affects the presentation, never the result.
 // A physical D20: opposite faces sum to 21. The packet selects the face pointing
 // towards the camera. Neither the motion nor the face engraving uses a random roll.
 const phi = (1 + Math.sqrt(5)) / 2;
@@ -147,6 +149,11 @@ function normalizeAllies(list) {
     return {
       name: String(a?.name || '无名旅人'),
       bg: a?.bg ? String(a.bg) : '',
+      race: a?.race,
+      weapon: a?.weapon,
+      armor: a?.armor,
+      helmet: a?.helmet,
+      shield: a?.shield,
       hp,
       maxHp,
       damage: Math.max(0, Number(a?.damage) || 0),
@@ -179,6 +186,7 @@ function normalizeRound(r, index) {
     },
     margin: Number(r?.margin) || 0,
     score: Number(r?.score) || 0,
+    enemyHpPct: r?.enemyHpPct,
     note: String(r?.note || ''),
     desc: String(r?.desc || ''),
     allies: Array.isArray(r?.allies) ? normalizeAllies(r.allies) : null,
@@ -190,9 +198,20 @@ function normalizeBattle(msg) {
   const baseAllies = normalizeAllies(msg?.allies);
   const lastScore = rounds.length ? rounds[rounds.length - 1].score : 0;
   return {
+    live: msg.mode === 'interactive' && msg.phase === 'await_roll',
+    battleId: msg.battleId,
+    nextActor: msg.nextActor,
+    roundNumber: msg.roundNumber,
+    totalRounds: msg.totalRounds,
+    canAct: msg.canAct,
+    canUseItem: msg.canUseItem,
+    combatBag: Array.isArray(msg.combatBag) ? msg.combatBag : [],
+    itemFx: msg.itemFx,
     kind: msg?.kind === 'gang' ? 'gang' : 'monster',
     enemy: {
       name: String(msg?.enemy?.name || '来敌'),
+      sprite: msg?.enemy?.sprite || msg.kind,
+      hpPct: msg?.enemy?.hpPct,
       power: Number(msg?.enemy?.power) || 0,
     },
     allies: baseAllies,
@@ -271,7 +290,7 @@ export function getRollVerdict(roll) {
 
 export function getAlliesAtRound(battle, roundIndex) {
   if (!battle) return [];
-  const base = battle.allies || [];
+  const base = battle.initialAllies || battle.allies || [];
   if (roundIndex < 0 || !battle.rounds.length) {
     return base.map(a => ({ ...a, damage: 0 }));
   }
@@ -285,6 +304,7 @@ export function getAlliesAtRound(battle, roundIndex) {
       if (!byName.has(a.name)) order.push(a.name);
       const prev = byName.get(a.name);
       byName.set(a.name, {
+        ...prev,
         name: a.name,
         bg: a.bg || prev?.bg || '',
         hp: a.hp,
@@ -337,7 +357,9 @@ export function createBattleController({ onChange } = {}) {
     const displayRoundIndex = getDisplayRoundIndex();
     const displayRound = battle && displayRoundIndex >= 0 ? battle.rounds[displayRoundIndex] : null;
     const useSettledAllies = state.inspectingRound >= 0 || state.finished || state.roundSettled;
-    const alliesSnapshot = battle
+    const alliesSnapshot = battle?.live && !state.playing ? battle.allies
+      : battle?.beforeRoll && state.playing && !state.roundSettled && state.currentRound === battle.rounds.length - 1
+        ? battle.beforeRoll : battle
       ? getAlliesAtRound(battle, useSettledAllies ? displayRoundIndex : displayRoundIndex - 1)
       : [];
     return {
@@ -364,6 +386,7 @@ export function createBattleController({ onChange } = {}) {
   function handleState(p) {
     if (!p || typeof p !== 'object') return;
     state.player = p;
+    if (state.lastBattle?.live) return;
     const enc = p.enc && typeof p.enc === 'object' ? p.enc : null;
     const key = encounterSignature(enc);
 
@@ -409,6 +432,14 @@ export function createBattleController({ onChange } = {}) {
 
   function handleBattle(msg) {
     const battle = normalizeBattle(msg);
+    const previous = state.lastBattle;
+    const same = battle.battleId && previous?.battleId === battle.battleId;
+    if (same && (previous.rounds.length > battle.rounds.length || !previous.live)) return;
+    if (same) {
+      battle.initialAllies = previous.initialAllies || previous.allies;
+      if (battle.rounds.length === previous.rounds.length + 1) battle.beforeRoll = previous.allies;
+      if (msg.event === 'resume') battle.feedback = previous.feedback;
+    }
     state.lastBattle = battle;
     state.activeEnc = null;
     state.commandSentForEnc = null;
@@ -416,6 +447,18 @@ export function createBattleController({ onChange } = {}) {
     state.inspectingRound = -1;
     state.view = 'battle';
     state.open = true;
+
+    if (msg.mode === 'interactive') {
+      const n = battle.rounds.length;
+      const animate = n > 0 && (!same || n > previous.rounds.length) && ['round', 'finish'].includes(msg.event);
+      state.currentRound = n - 1;
+      state.playing = animate;
+      state.roundSettled = !animate;
+      state.finished = !battle.live && !animate;
+      state.revealedCount = animate ? n - 1 : n;
+      emit(animate ? 'battle:start' : battle.live ? 'battle:wait' : 'battle:finish');
+      return;
+    }
 
     if (battle.rounds.length === 0) {
       state.playing = false;
@@ -459,6 +502,7 @@ export function createBattleController({ onChange } = {}) {
     if (m.t === 'state') handleState(m.p);
     else if (m.t === 'battle') handleBattle(m);
     else if (m.t === 'roll') handleRoll(m);
+    else if (m.t === 'msg' && m.k === 'err' && state.lastBattle?.live) state.lastBattle.feedback = m.text;
   }
 
   function settleCurrentRound() {
@@ -476,10 +520,10 @@ export function createBattleController({ onChange } = {}) {
     if (!battle || !state.playing) return false;
     if (state.currentRound + 1 >= battle.rounds.length) {
       state.playing = false;
-      state.finished = true;
+      state.finished = !battle.live;
       state.revealedCount = battle.rounds.length;
       state.roundSettled = true;
-      emit('battle:finish');
+      emit(battle.live ? 'battle:wait' : 'battle:finish');
       return false;
     }
     state.currentRound += 1;
@@ -492,7 +536,7 @@ export function createBattleController({ onChange } = {}) {
     const battle = state.lastBattle;
     if (!battle) return;
     state.playing = false;
-    state.finished = true;
+    state.finished = !battle.live;
     state.inspectingRound = -1;
     state.currentRound = battle.rounds.length - 1;
     state.revealedCount = battle.rounds.length;
@@ -502,7 +546,7 @@ export function createBattleController({ onChange } = {}) {
 
   function replayBattle() {
     const battle = state.lastBattle;
-    if (!battle) return;
+    if (!battle || battle.live) return;
     state.view = 'battle';
     state.open = true;
     state.inspectingRound = -1;
@@ -525,7 +569,7 @@ export function createBattleController({ onChange } = {}) {
 
   function selectRound(index) {
     const battle = state.lastBattle;
-    if (!battle) return false;
+    if (!battle || battle.live) return false;
     if (!Number.isInteger(index) || index < 0 || index >= battle.rounds.length) return false;
     if (index >= state.revealedCount && !state.finished) return false;
     state.playing = false;
@@ -563,7 +607,7 @@ export function createBattleController({ onChange } = {}) {
     state.open = false;
     if (state.playing && state.lastBattle) {
       state.playing = false;
-      state.finished = true;
+      state.finished = !state.lastBattle.live;
       state.inspectingRound = -1;
       state.currentRound = state.lastBattle.rounds.length - 1;
       state.revealedCount = state.lastBattle.rounds.length;
@@ -719,7 +763,7 @@ export function createBattle({ root, sendCmd, sfx } = {}) {
       }
       if (reason === 'battle:start' || reason === 'battle:replay' || reason === 'battle:round-start') {
         startCurrentRoundAnimation(snap);
-      } else if (reason === 'battle:skip' || reason === 'battle:inspect' || (reason === 'open' && snap.view === 'battle')) {
+      } else if (reason === 'battle:wait' || reason === 'battle:skip' || reason === 'battle:inspect' || (reason === 'open' && snap.view === 'battle')) {
         stopBattleTimers();
         renderStaticBattleDice(snap);
       } else if (reason === 'battle:finish') {
@@ -750,7 +794,7 @@ export function createBattle({ root, sendCmd, sfx } = {}) {
       if (ev.target === modal) controller.close();
     });
 
-    dialogEl = el(doc, 'div', 'bt-stage');
+    dialogEl = el(doc, 'div', 'bt-stage bt-panel');
 
     const topBar = el(doc, 'header', 'bt-topbar');
     const titleWrap = el(doc, 'div', 'bt-title-wrap');
@@ -946,6 +990,111 @@ export function createBattle({ root, sendCmd, sfx } = {}) {
     bodyEl.appendChild(actionSec);
   }
 
+  function buildDuel(snap, powerMeta) {
+    const { lastBattle: b, displayRound: r, playing, roundSettled, displayRoundIndex } = snap;
+    const waiting = b.live && !playing;
+    const actor = waiting ? b.nextActor : r?.actor;
+    const hero = snap.alliesSnapshot.find(m => m.name === actor) || snap.alliesSnapshot[0] || {};
+    const stage = el(doc, 'section', 'bt-duel-stage');
+    const impact = playing && roundSettled;
+    const turn = waiting ? b.roundNumber : r?.round || 1;
+    const max = b.live ? b.totalRounds : b.rounds.length;
+    const label = el(doc, 'div', 'bt-turn', `第 ${turn} / ${max} 回合`);
+    stage.appendChild(label);
+    const item = waiting && b.itemFx;
+    const ranged = /bow|sling|arbalest/.test(hero.weapon);
+    const effect = item ? (item.key === 'fire_flask' ? 'fire' : 'restore')
+      : impact ? (r.margin < 0 ? 'claw' : ranged ? 'arrow' : 'slash') : '';
+    if (effect) stage.classList.add('fx-' + effect);
+    const hpIndex = displayRoundIndex - (roundSettled ? 0 : 1);
+    const enemyHp = waiting || (snap.finished && snap.inspectingRound < 0) ? b.enemy.hpPct
+      : b.battleId ? Math.max(1, 100 - 2 * Math.max(0, b.rounds[hpIndex]?.score || 0)) : undefined;
+    for (const foe of [false, true]) {
+      const side = el(doc, 'div', 'bt-fighter ' + (foe ? 'is-foe' : 'is-hero'));
+      const title = el(doc, 'div', 'bt-fighter-name', foe ? b.enemy.name : hero.name || '冒险者');
+      const pic = el(doc, 'div', 'bt-portrait');
+      pic.appendChild(fighter(doc, hero, foe ? b.enemy.sprite : null));
+      side.appendChild(pic);
+      side.appendChild(title);
+      if (foe) {
+        side.appendChild(el(doc, 'span', 'bt-fighter-note', enemyHp == null
+          ? `战力 ${Math.round(b.enemy.power)}` : `敌势 ${Math.round(enemyHp)}%`));
+      } else {
+        side.appendChild(el(doc, 'span', 'bt-fighter-note', `生命 ${hero.hp || 0} / ${hero.maxHp || 0}`));
+      }
+      stage.appendChild(side);
+    }
+    stage.appendChild(el(doc, 'div', 'bt-strike'));
+    stage.appendChild(el(doc, 'div', 'bt-duel-meta', powerMeta));
+    return stage;
+  }
+
+  function buildTurnControls(b) {
+    const deck = el(doc, 'section', 'bt-turn-controls');
+    const status = el(doc, 'div', 'bt-action-note', b.feedback || b.itemFx?.text || (b.canAct
+      ? '轻点掷骰，或按住蓄力后松开。60 秒后自动代掷。'
+      : `轮到 ${b.nextActor} 主攻，等待队友掷骰。`));
+    status.setAttribute('role', 'status');
+    const roll = el(doc, 'button', 'bt-roll-cta', b.canAct ? '掷出 D20' : `等待 ${b.nextActor}`);
+    roll.type = 'button';
+    roll.disabled = !b.canAct;
+    const buttons = [roll];
+    const act = (verb, suffix = '') => {
+      if (roll.disabled || controller.getSnapshot().lastBattle !== b) return;
+      const sent = sendCmd?.(`${verb} ${b.battleId} ${b.roundNumber}${suffix}`);
+      if (sent === false) {
+        status.textContent = '连接已断开，重连后可继续战斗。';
+        return;
+      }
+      for (const button of buttons) button.disabled = true;
+      status.textContent = '正在等待战场回应…';
+    };
+    const release = () => {
+      roll.classList.remove('is-charging');
+      dialogEl.classList.remove('is-charging');
+    };
+    const charge = () => {
+      if (roll.disabled) return;
+      roll.classList.add('is-charging');
+      dialogEl.classList.add('is-charging');
+    };
+    roll.addEventListener('pointerdown', e => {
+      if (e.button === 0 && e.isPrimary) {
+        roll.setPointerCapture?.(e.pointerId);
+        charge();
+      }
+    });
+    roll.addEventListener('keydown', e => { if (e.key === ' ' && !e.repeat) charge(); });
+    for (const evt of ['keyup', 'blur', 'pointercancel', 'pointerup', 'lostpointercapture']) {
+      roll.addEventListener(evt, release);
+    }
+    roll.addEventListener('contextmenu', e => e.preventDefault());
+    roll.addEventListener('click', () => act('战中掷骰'));
+    deck.appendChild(roll);
+    deck.appendChild(status);
+    const belt = el(doc, 'div', 'bt-belt');
+    belt.appendChild(el(doc, 'span', 'bt-belt-label', '战中腰包'));
+    if (!b.combatBag.length) {
+      belt.appendChild(el(doc, 'span', 'bt-empty', '暂无药剂，可在城镇店铺补给。'));
+    }
+    for (const it of b.combatBag) {
+      const chip = el(doc, 'button', 'bt-item-chip');
+      chip.type = 'button';
+      chip.setAttribute('data-item', it.key);
+      chip.disabled = !b.canAct || !b.canUseItem || !it.count;
+      chip.title = it.desc;
+      chip.appendChild(potion(doc, it.key));
+      const desc = el(doc, 'span', '', `${it.name} ×${it.count}`);
+      desc.appendChild(el(doc, 'small', '', it.desc));
+      chip.appendChild(desc);
+      chip.addEventListener('click', () => act('战中使用', ' ' + it.key));
+      belt.appendChild(chip);
+      buttons.push(chip);
+    }
+    deck.appendChild(belt);
+    return deck;
+  }
+
   function renderBattleView(snap) {
     const battle = snap.lastBattle;
     const round = snap.displayRound;
@@ -960,24 +1109,21 @@ export function createBattle({ root, sendCmd, sfx } = {}) {
     btnSpeed.textContent = `${snap.speed}x`;
     btnSpeed.classList.toggle('is-fast', snap.speed === 2);
 
-    btnSkip.classList.remove('bt-hidden');
+    btnSkip.classList.toggle('bt-hidden', battle.live && !snap.playing);
     btnSkip.textContent = snap.playing ? '跳过动画' : '重播本场';
 
     clearNode(bodyEl);
 
-    // Top battle valley banner
+    // Keep the active turn and its controls in view after a player inspected the roster.
+    if (snap.playing && !settled || battle.live && !snap.playing) bodyEl.scrollTop = 0;
     const powerMeta = [
       battle.power ? `我方战力 ${Math.round(battle.power)}` : '',
       battle.enemy.power ? `敌方战力 ${Math.round(battle.enemy.power)}` : '',
       battle.odds || '',
     ].filter(Boolean).join('  ·  ');
 
-    bodyEl.appendChild(buildValleyBanner(
-      totalRounds > 0 ? `第 ${round?.round ?? (roundIdx + 1)} / ${totalRounds} 回合` : '战斗战报',
-      `${round?.actor || battle.allies[0]?.name || '我方'}  ⚔  ${battle.enemy.name}`,
-      powerMeta,
-      'is-battle',
-    ));
+    bodyEl.appendChild(buildDuel(snap, powerMeta));
+    if (battle.live && !snap.playing) bodyEl.appendChild(buildTurnControls(battle));
 
     // Situational tags
     if (battle.tags.length) {
@@ -987,7 +1133,7 @@ export function createBattle({ root, sendCmd, sfx } = {}) {
     }
 
     // Round tabs for replay / inspection
-    if (totalRounds > 0) {
+    if (totalRounds > 0 && !battle.live) {
       const tabBar = el(doc, 'div', 'bt-round-tabs');
       tabBar.setAttribute('role', 'tablist');
       tabBar.setAttribute('aria-label', '回合战报切换');
@@ -1020,7 +1166,7 @@ export function createBattle({ root, sendCmd, sfx } = {}) {
       const arena = el(doc, 'section', 'bt-card bt-arena');
 
       const actorBar = el(doc, 'div', 'bt-actor-bar');
-      actorBar.appendChild(el(doc, 'span', 'bt-actor-pill', `本轮主攻：${round.actor}`));
+      actorBar.appendChild(el(doc, 'span', 'bt-actor-pill', `${battle.live && !snap.playing ? '上轮' : '本轮'}主攻：${round.actor}`));
       if (snap.inspectingRound >= 0) {
         actorBar.appendChild(el(doc, 'span', 'bt-inspect-pill', '回看定格'));
       } else if (snap.playing && !settled) {
@@ -1120,7 +1266,7 @@ export function createBattle({ root, sendCmd, sfx } = {}) {
       alliesCard.appendChild(el(doc, 'h4', 'bt-sec-title', '参战同伴状态'));
       const grid = el(doc, 'div', 'bt-roster-grid');
       for (const ally of snap.alliesSnapshot) {
-        const isActor = Boolean(round && ally.name === round.actor);
+        const isActor = ally.name === (battle.live && !snap.playing ? battle.nextActor : round?.actor);
         const card = el(doc, 'div', `bt-member-card is-ready${isActor ? ' is-actor' : ''}${ally.hp <= 0 ? ' is-down' : ''}`);
         const head = el(doc, 'div', 'bt-member-head');
         const nameWrap = el(doc, 'div', 'bt-member-name-wrap');
@@ -1248,7 +1394,8 @@ export function createBattle({ root, sendCmd, sfx } = {}) {
 
     const list = el(doc, 'ul', 'bt-rule-list');
     const rules = [
-      '真实物理二十面体：对面点数之和恒为 21，所有点数均由服务端先行结算，动画精准落于真实结果面。',
+      '轮到你主攻时，轻点掷骰或按住蓄力再松开。蓄力只影响动作，点数由服务器决定。每轮限时 60 秒，超时自动代掷。',
+      '每轮可在掷骰前用一件战中道具。生命药水疗伤，铁血药剂加强攻势，石肤圣油减伤，火油瓶压制敌势。',
       '大成功与大失败：掷出自然 20 触发大成功并获得高额优势；自然 1 触发大失败（半身人自带好运可重掷一次 1 点）。',
       '多人轮流主攻：与队友会合于同地后，每一回合将由参战同伴轮流担任主攻，战况、损血与战利品实时同步。',
       '并肩体验指引：前往任意城镇的委托板，接取双人委托『暮色巡防』或荒野狩猎，即可与友人并肩迎战。',
@@ -1260,6 +1407,9 @@ export function createBattle({ root, sendCmd, sfx } = {}) {
 
   function syncModal(snap) {
     if (!modal) return;
+    dialogEl.classList.remove('is-charging');
+    dialogEl.setAttribute('data-phase', snap.view !== 'battle' ? snap.view
+      : snap.playing ? 'rolling' : snap.lastBattle?.live ? 'await_roll' : 'finished');
     if (!snap.open) {
       modal.classList.add('bt-hidden');
       stopBattleTimers();
@@ -1289,7 +1439,7 @@ export function createBattle({ root, sendCmd, sfx } = {}) {
 
     const reduced = prefersReducedMotion(win);
     const speed = snap.speed || 1;
-    const rollMs = reduced ? 0 : Math.round(1120 / speed);
+    const rollMs = reduced ? 0 : Math.round((snap.lastBattle.battleId ? 2260 : 1420) / speed);
     const holdMs = reduced ? Math.round(520 / speed) : Math.round(980 / speed);
 
     safeSfx('dice', '🎲');
@@ -1309,8 +1459,8 @@ export function createBattle({ root, sendCmd, sfx } = {}) {
     const step = (ts) => {
       const elapsed = Math.max(0, (ts || nowMs()) - startTime);
       const t = clamp(elapsed / rollMs, 0, 1);
-      if (activeBattleRefs?.leftCanvas) drawDie(activeBattleRefs.leftCanvas, round.player.nat, t, false);
-      if (activeBattleRefs?.rightCanvas) drawDie(activeBattleRefs.rightCanvas, round.enemy.nat, t, true);
+      if (activeBattleRefs?.leftCanvas) drawDie(activeBattleRefs.leftCanvas, round.player.nat, Math.min(1, t / 0.76), false);
+      if (activeBattleRefs?.rightCanvas) drawDie(activeBattleRefs.rightCanvas, round.enemy.nat, Math.max(0, (t - 0.24) / 0.76), true);
       if (t < 1) {
         rafId = scheduleFrame(step);
         return;
@@ -1400,6 +1550,7 @@ export function createBattle({ root, sendCmd, sfx } = {}) {
   }
 
   return {
+    inProgress: () => Boolean(controller.getSnapshot().lastBattle?.live),
     handle(m) {
       controller.handle(m);
     },

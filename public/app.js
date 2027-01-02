@@ -243,7 +243,7 @@ function send(o) {
 
 const battle = createBattle({
   root: $('#battleRoot'),
-  sendCmd: (text) => doCmd(text),
+  sendCmd: (text) => text.startsWith('战中') ? send({ t: 'cmd', text }) : doCmd(text),
   sfx,
 });
 const companion = createCompanion({
@@ -463,6 +463,8 @@ function connect() {
     try { companion?.handle?.(m); } catch (e) { console.error('companion.handle', e); }
   };
   ws.onclose = () => {
+    if (S.ws !== ws) return;
+    if (battle.inProgress()) battle.reset();
     S.inGame = false;
     setInput(false);
     if (S.kicked) return;
@@ -584,6 +586,7 @@ function handle(m) {
       $('#cGo').disabled = false;
       break;
     case 'joined': {
+      send({ t: 'cmd', text: '手动战斗' });
       if (S.charName && S.charName !== m.name) resetModules();
       // Match LocalStore.verifyToken so aliases of the same slot share preferences.
       const ownerId = S.user?.local
@@ -1146,7 +1149,7 @@ function renderEnc() {
   const e = S.me && S.me.enc;
   const d = S.me && S.me.delve;
   const el = $('#enc');
-  $('#btnBattle').classList.toggle('alert', !!e);
+  $('#btnBattle').classList.toggle('alert', !!e || battle.inProgress());
 
   if (!e && !d) {
     el.classList.add('hidden');
@@ -2005,7 +2008,7 @@ function renderGuide() {
     `<div class="guide-sec"><b>自行运转的中世纪世界</b>这片大陆的四季农时、物价涨跌、商队往来、饥荒瘟疫与列国战争都昼夜推演。消息靠旅人与商队沿路传播（<span class="chip" data-cmd="打听">打听</span>），点击地图任意地点即可先估程再即时出发。</div>`,
     `<div class="guide-sec"><b>联机组队与团队委托</b>在「队伍」栏可邀请在线冒险者或申请加入队伍，同地自动跟随并肩作战，支持队内频道聊天。在城镇「委托」栏可接取限定人数与职业出身的团队委托，完成全队每人领赏！</div>`,
     `<div class="guide-sec"><b>货币、市场与手艺</b>1 金 = 100 银，1 银 = 100 铜。点击<span class="chip" data-cmd="市场">市场</span>与<span class="chip" data-cmd="商店">店铺</span>可打开可视化交易面板一键买卖。收集铁矿、毛皮、草药可随时<span class="chip" data-cmd="制作">制作</span>药膏、斗篷或借铁匠炉精锻兵甲。</div>`,
-    `<div class="guide-sec"><b>D20 骰子与独立战斗页</b>战斗、逃跑、谈判、遗迹探索与酒馆<span class="chip" data-cmd="赌骰">赌骰</span>均投掷 D20（20 点大成功，1 点大失败；半身人可重掷 1 点）。顶栏「战斗」按钮可随时打开独立战斗页回放 3D 掷骰。</div>`,
+    `<div class="guide-sec"><b>D20 骰子与独立战斗页</b>轮到你主攻时，可先用一件战中腰包里的道具，再轻点掷骰或长按蓄力后松开。点数由服务器决定，60 秒未操作会自动代掷。自然 20 点大成功，1 点大失败，半身人可重掷 1 点。顶栏「战斗」可重返战场或回看战报。</div>`,
     `<div class="guide-sec"><b>伙伴与个人 API 密钥</b>点顶栏「伙伴」可改名、切换形象或提问，无需密钥。若有自己的密钥，展开「接入我的 API 密钥」，先选对应服务商，再粘贴密钥并点「启用个人密钥」。测试与个人密钥问答由游戏服务器转发，可能产生费用。刷新页面或点「清除密钥」即可清空。</div>`,
     `<div class="guide-sec"><b>从军、封爵、置业与传承</b>在市镇或大城<span class="chip" data-cmd="参军">参军</span>攒军功，或赴王都<span class="chip" data-cmd="拜见">拜见</span>君主获封骑士乃至世袭男爵，领受村庄<span class="chip" data-cmd="封邑">封邑</span>。在城镇<span class="chip" data-cmd="产业">置业</span>屯放金银，创立<span class="chip" data-cmd="结社">结社</span>，家业将由子嗣世代继承。</div>`,
     `<div class="guide-sec"><b>古墓探险与罕世奇遇</b>来到废墟<span class="chip" data-cmd="探索">探索</span>可逐层深入，随时<span class="chip" data-cmd="撤离">撤离</span>带走战利品。荒野行旅与讨伐有机会触发藏宝图（<span class="chip" data-cmd="挖宝">挖宝</span>）、奇遇遗物、命运契书（<span class="chip" data-cmd="系统">系统</span>）与古魂附体（<span class="chip" data-cmd="问魂">问魂</span>）。</div>`,

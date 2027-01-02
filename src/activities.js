@@ -55,6 +55,7 @@ const ACTIVITIES = {
     if (/麦酒|酒/.test(q)) return this.cmdDrink(p);
     const k = this.findItem(q);
     if (!k) return this.msg(p.uid, 'err', `没有“${q}”这种物品。`);
+    if (D.ITEMS[k].battle) return this.msg(p.uid, 'err', '战斗专用道具只能在主攻时从战斗腰包使用。');
     if (this.useOccult && this.useOccult(p, k)) return;
     if (k === 'torch') return this.msg(p.uid, 'sys', '火把会在你深入古遗迹（“探索”）时自动点燃。');
     const it = D.ITEMS[k];
@@ -332,6 +333,7 @@ const ACTIVITIES = {
     const targetName = (arg || '').trim();
     const o = this.playersAt(p.x, p.y, p.uid).find((x) => x.name === targetName);
     if (!o) return this.msg(p.uid, 'err', `${targetName || '对方'}不在这里。`);
+    if (o._battle) return this.msg(p.uid, 'err', '对方正在交战。');
     if (w.st.time - (o.bornT || 0) < 5 * D.MIN_PER_DAY) return this.msg(p.uid, 'err', `${o.name}还是初来乍到的新手，油水全无，放过人家吧。`);
     if ((this.partyOf(p) && this.partyOf(p) === this.partyOf(o)) || (p.guild && p.guild === o.guild)) return this.msg(p.uid, 'err', '不能对自己的同伴下手！');
     const now = Date.now();

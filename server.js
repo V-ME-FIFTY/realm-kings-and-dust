@@ -266,6 +266,7 @@ async function shutdown(sig) {
   if (stopping) return; stopping = true;
   console.log(`${sig} received, saving…`);
   try {
+    for (const p of game.players.values()) if (p._battle) game.finishPendingFight(p, '世界即将休眠');
     await Promise.race([
       Promise.all([...game.players.values()].map((p) => game.save(p)).concat([saveWorld('shutdown')])),
       new Promise((r) => setTimeout(r, 8000)),

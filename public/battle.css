@@ -1154,3 +1154,186 @@
     transition: none;
   }
 }
+
+/* Hand-rolled duels */
+.bt-stage:is([data-phase=rolling],[data-phase=await_roll],[data-phase=finished]) .bt-body {
+  gap: 10px;
+  padding: 12px 16px 18px;
+}
+.bt-body > * { flex-shrink: 0; }
+.bt-duel-stage {
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  grid-template-columns: repeat(2,minmax(0,1fr));
+  gap: 6px 8%;
+  padding: 10px 7% 8px;
+  border: 1px solid var(--bt-line);
+  border-radius: 10px;
+  background: linear-gradient(180deg,#0b191be6,transparent 38%,#13242450 60%,#101b1d 85%), url('battle-valley.svg') center/cover;
+  text-align: center;
+  overflow: hidden;
+}
+.bt-turn {
+  position: absolute;
+  left: 50%;
+  top: 10px;
+  transform: translateX(-50%);
+  font: 700 18px var(--bt-serif);
+  color: #ffdf9e;
+  text-shadow: 0 1px 4px #000;
+}
+.bt-fighter { min-width: 0; }
+.bt-portrait {
+  position: relative;
+  height: clamp(138px, 19dvh, 184px);
+  margin: 0 auto;
+}
+.bt-portrait::before {
+  content: '';
+  position: absolute;
+  bottom: -3%;
+  width: min(100%,180px);
+  height: 12%;
+  left: 50%;
+  transform: translateX(-50%);
+  background: radial-gradient(closest-side, #000c, transparent);
+}
+.bt-portrait svg {
+  display: block;
+  position: relative;
+  overflow: visible;
+  height: 100%;
+  max-width: 100%;
+  margin: auto;
+  filter: drop-shadow(0 2px 2px #000a) drop-shadow(0 -1px 1px #feda92a8);
+}
+.bt-fighter-name {
+  color: var(--bt-green);
+  font: 700 20px var(--bt-serif);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.is-foe .bt-fighter-name { color: #ffac92; }
+.bt-fighter-note { font-size: 14px; }
+.bt-duel-meta {
+  grid-column: 1 / -1;
+  border-top: 1px solid var(--bt-line);
+  padding-top: 6px;
+  color: var(--bt-muted);
+  font-size: 14px;
+}
+.bt-turn-controls { text-align: center; }
+.bt-roll-cta {
+  position: relative;
+  overflow: hidden;
+  min-height: 52px;
+  width: min(356px, 100%);
+  border-radius: 8px;
+  border: 1px solid #efd6a4;
+  background: linear-gradient(#f8d28d,#bf8a49);
+  color: #26190d;
+  font: 700 20px var(--bt-serif);
+  cursor: pointer;
+  user-select: none;
+  touch-action: manipulation;
+  -webkit-touch-callout: none;
+}
+.bt-roll-cta:enabled:hover { filter: brightness(1.08); }
+.bt-roll-cta:disabled { background: #192829; color: var(--bt-muted); border-color: var(--bt-line); cursor: default; }
+.bt-roll-cta.is-charging::before {
+  content: ''; position: absolute; inset: 0;
+  background: #fff3b861;
+  transform-origin: left;
+  animation: btCharge 1s ease-out both;
+}
+.bt-action-note { margin: 4px 0 8px; color: var(--bt-muted); font-size: 14px; }
+.bt-belt {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: stretch;
+  gap: 7px;
+  border-block: 1px solid var(--bt-line);
+  padding: 9px 0;
+  text-align: left;
+}
+.bt-belt-label { align-self: center; font-weight: bold; font-size: 15px; color: var(--bt-gold); }
+.bt-empty { font-size: 14px; color: var(--bt-muted); }
+.bt-item-chip {
+  display: flex;
+  flex: 1 1 155px;
+  align-items: center;
+  min-height: 46px;
+  gap: 8px;
+  padding: 7px;
+  text-align: left;
+  font: 600 15px/1.4 var(--bt-sans);
+  color: var(--bt-text);
+  background: #24373a;
+  border: 1px solid var(--bt-line);
+  border-radius: 8px;
+  cursor: pointer;
+}
+.bt-item-chip small { display: block; color: var(--bt-muted); font-weight: 400; }
+.bt-item-chip svg { width: 26px; flex: none; }
+.bt-item-chip:enabled:hover { border-color: var(--bt-gold); }
+.bt-item-chip:disabled { opacity: .65; cursor: default; }
+.bt-duel-stage ~ .bt-arena { padding: 10px; }
+.bt-duel-stage ~ .bt-arena .bt-die-canvas { width: min(100%, 135px); }
+.bt-duel-stage ~ .bt-arena .bt-die-side { padding: 5px; }
+.bt-duel-stage ~ .bt-arena .bt-nat-big { font-size: 25px; }
+.bt-duel-stage ~ .bt-arena .bt-actor-bar { margin-bottom: 5px; }
+.bt-duel-stage ~ .bt-tags { order: 3; }
+.bt-duel-stage ~ .bt-allies-card { order: 2; }
+.bt-strike { position: absolute; pointer-events: none; }
+@media (prefers-reduced-motion: no-preference) {
+  .bt-portrait svg { animation: btBreathe 2.6s ease-in-out infinite; transform-origin: center bottom; }
+  .bt-portrait .bt-wing { animation: btWing 1s ease-in-out infinite alternate; transform-origin: center; }
+  .bt-stage.is-charging .is-hero .bt-portrait { transform: translate(-8%, 4%) rotate(-7deg); filter: drop-shadow(0 0 12px #ffcf7c); transition: all .6s; }
+  .fx-slash .is-hero .bt-portrait, .fx-claw .is-foe .bt-portrait { animation: btThrust .79s both; }
+  .fx-claw .is-foe .bt-portrait { --direction: -1; }
+  .fx-slash .bt-arm, .fx-arrow .bt-arm { transform-origin: 40% 54%; animation: btSwing .73s both; }
+  :is(.fx-slash,.fx-arrow,.fx-fire) .is-foe .bt-portrait, .fx-claw .is-hero .bt-portrait { animation: btRecoil .45s .24s both; }
+  .fx-restore .is-hero .bt-portrait { animation: btHealing .95s; }
+  :is(.fx-claw,.fx-slash) .bt-strike {
+    left: 56%; top: 12%; width: 22%; height: 40%;
+    transform: rotate(-35deg);
+    border-radius: 50%; border-bottom: 7px solid #fff4d3;
+    filter: drop-shadow(0 0 6px #ffbd54);
+    animation: btCut .38s .16s both;
+  }
+  .fx-claw .bt-strike { left: 19%; transform: rotate(35deg); border-bottom-color: #ffb092; box-shadow: 0 14px 0 -6px #ffb092; }
+  :is(.fx-arrow,.fx-fire) .bt-strike {
+    top: 38%; width: 13%; height: 4px; border-radius: 50%;
+    background: #ffedb8; box-shadow: 0 0 6px #ffca72;
+    animation: btArrow .36s both;
+  }
+  .fx-fire .bt-strike { width: 23px; height: 23px; background: #ffb543; box-shadow: 0 0 18px 8px #ff6328; }
+}
+@keyframes btBreathe { 50% { transform: scaleY(.97); } }
+@keyframes btWing { to { transform: scaleY(.76); } }
+@keyframes btThrust { 15% { transform: translateX(calc(-6% * var(--direction,1))); } 36%,45% { transform: translateX(calc(57% * var(--direction,1))) skewX(-8deg); } }
+@keyframes btSwing { 15% { transform: rotate(-34deg); } 41% { transform: rotate(48deg); } }
+@keyframes btRecoil { 17% { transform: translateX(7%); filter: brightness(2); } 42% { transform: translateX(-5%); } 70% { transform: translateX(2%); } }
+@keyframes btHealing { 45% { filter: drop-shadow(0 0 17px #67ff9e) brightness(1.65); } }
+@keyframes btCut { from { opacity: 0; scale: .25; } 40% { opacity: 1; } to { opacity: 0; scale: 1.4; } }
+@keyframes btArrow { from { left: 29%; } 78% { left: 68%; opacity: 1; } to { left: 70%; opacity: 0; } }
+@keyframes btCharge { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+
+@media (max-width: 720px) {
+  .bt-stage:is([data-phase=rolling],[data-phase=await_roll],[data-phase=finished]) .bt-body { padding: 8px; gap: 8px; }
+  .bt-duel-stage { padding: 23px 3px 7px; gap: 4px; }
+  .bt-turn { font-size: 16px; top: 4px; }
+  .bt-fighter-name { font-size: 17px; }
+  .bt-duel-meta { font-size: 13px; }
+  .bt-portrait { height: clamp(106px,16dvh,138px); }
+  .bt-belt { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 5px; padding: 5px 0; }
+  .bt-belt-label,.bt-empty { grid-column: 1 / -1; }
+  .bt-item-chip { font-size: 14px; gap: 4px; padding: 5px; }
+  .bt-item-chip svg { width: 18px; }
+  .bt-item-chip small { font-size: 12px; }
+  .bt-duel-stage ~ .bt-arena .bt-die-canvas { width: min(100%, 100px); }
+  .bt-duel-stage ~ .bt-arena .bt-actor-pill { font-size: 16px; }
+  .bt-duel-stage ~ .bt-arena .bt-side-name { font-size: 15px; }
+}

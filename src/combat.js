@@ -4,6 +4,7 @@
 // Natural 20 = critical success, natural 1 = critical failure. Mixed into Game.prototype.
 const D = require('./data');
 const { clamp } = require('./sim');
+const { turns, enemyStrength } = require('./battle-turns');
 
 const irand = (a, b) => Math.floor(a + Math.random() * (b - a + 1));
 const pick = (a) => a[Math.floor(Math.random() * a.length)];
@@ -13,6 +14,7 @@ const HIT = ['挥刃迎上', '侧身闪过一击，反手刺去', '一脚踹翻�
 const HURT = ['被逼得连连后退，身上添了新伤', '没能挡住这一击，鲜血顺着胳膊往下淌', '踉跄了一下，挨了重重一记', '被撞得眼冒金星'];
 
 const C = {
+  ...turns,
   d20(p) {
     let nat = die(20); let lucky = false;
     if (nat === 1 && p && this.race(p).lucky) { nat = die(20); lucky = true; }
@@ -46,7 +48,7 @@ const C = {
     const w = this.w; const e = p.enc; if (!e) return this.msg(p.uid, 'err', '现在没有遭遇。');
     const ref = e.kind === 'gang' ? w.st.gangs[e.id] : w.st.monsters[e.id];
     p.enc = null;
-    if (!ref) { this.msg(p.uid, 'sys', '对方已经不见了。'); return; }
+    if (!ref || w.engagedFoes?.has(ref)) { this.msg(p.uid, 'sys', '对方已经离开或正在交战。'); return; }
     const party = this.party(p); const uids = party.map((m) => m.uid);
     if (choice === '交钱' && e.kind === 'gang') {
       if (p.gold < e.toll) { this.msg(p.uid, 'bad', `你掏遍口袋也凑不出${D.money(e.toll)}。强盗们狞笑着围了上来——`); return this.fight(p, e.kind, ref); }
@@ -133,8 +135,8 @@ const C = {
     return { bonus, rb0, critMin, tags };
   },
 
-  fight(p, kind, ref, mod = 1) {
-    const w = this.w; const party = this.party(p);
+  *fightRounds(p, kind, ref, mod, party, state) {
+    const w = this.w;
     const uids = party.map((m) => m.uid); const names = party.map((m) => m.name).join('、');
     const M = kind === 'monster' ? this.monsterDef(ref) : null;
     const night = w.hour < 5 || w.hour >= 21;
@@ -168,7 +170,13 @@ const C = {
     const totalRounds = Math.max(3, party.length);
     const rounds = [];
     const acted = new Set();
-    let score = 0; const poisoned = [];
+    const poisoned = [];
+    const sprite = kind === 'gang' ? 'gang' : ref.sprite || ref.kind;
+    Object.assign(state, {
+      kind, totalRounds, rounds, odds, tags, power: Math.round(P),
+      enemy: { name: enemyName, sprite, power: Math.round(E0), undead: !!M?.undead },
+    });
+    if (state.manual) for (const u of uids) this.msg(u, 'combat', lines[0]);
 
     for (let r = 0; r < totalRounds; r++) {
       let actor = null;
@@ -179,10 +187,12 @@ const C = {
       if (!actor) break;
 
       const info = actorInfo.get(actor.uid);
+      // No dice or damage for this turn exist until the next .next() call.
+      yield { actor, info };
       const firstStrike = !acted.has(actor.uid);
       acted.add(actor.uid);
 
-      const E = Math.max(1, E0 * (1 - clamp(score, 0, 40) / 80)); // a beaten enemy loses heart
+      const E = Math.max(1, E0 * (1 - clamp(state.score, 0, 40) / 80)); // a beaten enemy loses heart
       const adv = clamp(6 * Math.log(P / E), -12, 12);
       const pm = adv > 0 ? Math.round(adv) : 0, em = adv < 0 ? Math.round(-adv) : 0;
       const rb = info.bonus + (firstStrike ? info.rb0 : 0);
@@ -194,7 +204,7 @@ const C = {
       if (fumble) { margin = Math.min(margin, 0) - 5; note += '【大失败！】'; }
       if (ecrit && !crit) { margin = Math.min(margin, 0) - 6; note += `【${enemyName}暴击！】`; }
       if (efum && !fumble) { margin = Math.max(margin, 0) + 4; note += `【${enemyName}失手！】`; }
-      score += margin;
+      state.score += margin;
 
       const ratio = E / P;
       const dmgMap = new Map();
@@ -204,7 +214,7 @@ const C = {
         if (margin < 0) d = (5 + die(8) + -margin * 0.5) * clamp(ratio, 0.4, 2) * (M ? M.dmg || 1 : 1) * this.armorCut(m) * (ecrit && !crit ? 1.6 : 1);
         else d = (die(4) - 1) * clamp(ratio, 0.3, 1.5) * this.armorCut(m);
         if (fumble && m === actor) d += irand(2, 6);
-        d = Math.max(0, Math.round(d));
+        d = Math.max(0, Math.round(d * (1 - (actorInfo.get(m.uid).guard || 0))));
         m.hp -= d;
         dmgMap.set(m.uid, d);
         if (M && M.poison && margin < 0 && !m.sick && !m.dead && m.hp > 0) {
@@ -221,6 +231,7 @@ const C = {
         ? `${actor.name}${pick(HIT)}，${enemyName}${margin >= 8 ? '节节败退' : '被逼退了一步'}！`
         : `${margin <= -8 ? `${enemyName}攻势凶猛，` : ''}${party.length > 1 ? `${actor.name}一行` : actor.name}${pick(HURT)}。`;
       lines.push(`${roll}\n${desc}`);
+      if (state.manual) for (const u of uids) this.msg(u, 'combat', lines.at(-1));
 
       rounds.push({
         round: r + 1,
@@ -228,7 +239,8 @@ const C = {
         player: { nat: a.nat, bonus: pm + rb, total: ps, lucky: !!a.lucky },
         enemy: { nat: b, bonus: em, total: es },
         margin,
-        score,
+        score: state.score,
+        enemyHpPct: enemyStrength(state.score),
         note,
         desc,
         allies: party.map((m) => ({
@@ -239,13 +251,14 @@ const C = {
         })),
       });
 
-      if (r >= Math.max(1, party.length - 1) && Math.abs(score) >= 25) break;
+      if (r >= Math.max(1, party.length - 1) && Math.abs(state.score) >= 25) break;
     }
 
     const aftermath = [];
     const addAftermath = (text) => { aftermath.push(text); lines.push(text); };
 
     if (poisoned.length) addAftermath(`${poisoned.join('、')}被毒牙伤到，伤口迅速发黑——中毒了！（用解毒散或草药解毒）`);
+    const score = state.score;
     const win = score > 0;
     for (const m of party) { this.gainXp(m, 'combat', win ? 8 : 4); m.fatigue = Math.min(100, m.fatigue + 12); }
     const pg = this.playerGuild ? this.playerGuild(p) : null;
@@ -338,13 +351,13 @@ const C = {
     };
 
     for (const u of uids) {
-      this.send(u, battlePacket);
-      for (const line of lines) this.msg(u, 'combat', line);
+      if (!state.manual) this.send(u, battlePacket);
+      for (const line of state.manual ? lines.slice(rounds.length + 1) : lines) this.msg(u, 'combat', line);
     }
     for (const [u, k, text] of postMsgs) this.msg(u, k, text);
-    for (const m of party) this.sendState(m);
+    if (!state.manual) for (const m of party) this.sendState(m);
 
-    return { win, slain, rounds, delay: 0 };
+    return { win, slain, rounds, aftermath, delay: 0 };
   },
 
   // spoils of a slain monster go to the party leader; returns a description

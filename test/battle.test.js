@@ -579,3 +579,51 @@ test('6. Frame-by-frame RAF playback settles exact dice values and fires sfx saf
 
   battle.reset();
 });
+
+test('手动回合只发送当前行动，动画结束后等待队友，回放不会再发送指令', async () => {
+  const { createBattle } = await import(battleModUrl);
+  const dom = createMockDom();
+  const sent = [];
+  const ui = createBattle({ root: dom.root, sendCmd: text => sent.push(text) });
+  const packet = makeBattlePacket(3);
+  const base = {
+    ...packet, mode: 'interactive', battleId: 'duel', phase: 'await_roll', event: 'start',
+    roundNumber: 1, totalRounds: 3, rounds: [], nextActor: '艾伦', canAct: true, canUseItem: true,
+    combatBag: [{ key: 'fire_flask', name: '火油瓶', count: 1, desc: '我方战势 +8' }],
+    enemy: { ...packet.enemy, sprite: 'boar', hpPct: 100 },
+  };
+  const get = cls => dom.root.findOne(n => n.classList.contains(cls));
+  ui.handle(base);
+  assert.equal(dom.rafCount(), 0);
+  assert.ok(get('bt-duel-stage'));
+  assert.ok(!get('bt-outcome'));
+  get('bt-item-chip').click();
+  get('bt-item-chip').click();
+  get('bt-roll-cta').click();
+  assert.deepEqual(sent, ['战中使用 duel 1 fire_flask']);
+  ui.handle({ ...base, event: 'item', canUseItem: false, itemFx: { key: 'fire_flask', text: '战势 +8' } });
+  assert.equal(get('bt-item-chip').disabled, true);
+  get('bt-roll-cta').click();
+  get('bt-roll-cta').click();
+  assert.deepEqual(sent, ['战中使用 duel 1 fire_flask', '战中掷骰 duel 1']);
+  ui.handle({ ...base, event: 'round', roundNumber: 2, rounds: packet.rounds.slice(0, 1),
+    nextActor: '贝拉', canAct: false, canUseItem: false });
+  assert.equal(dom.rafCount(), 1);
+  dom.flushFrame(1500);
+  assert.equal(dom.rafCount(), 1);
+  dom.flushFrame(900);
+  assert.ok(get('fx-slash'));
+  dom.root.findOne(n => n.getAttribute('data-action') === 'skip').click();
+  assert.equal(get('bt-roll-cta').disabled, true);
+  assert.equal(get('bt-item-chip').disabled, true);
+  assert.ok(!get('bt-outcome'));
+  assert.match(get('bt-action-note').textContent, /贝拉/);
+  ui.handle({ ...base, event: 'finish', rounds: packet.rounds, phase: 'finished' });
+  dom.root.findOne(n => n.getAttribute('data-action') === 'skip').click();
+  assert.ok(get('bt-outcome'));
+  assert.ok(!get('bt-roll-cta'));
+  dom.root.findOne(n => n.getAttribute('data-action') === 'skip').click();
+  assert.equal(dom.rafCount(), 1);
+  assert.equal(sent.length, 2);
+  ui.reset();
+});

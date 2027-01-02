@@ -13,6 +13,7 @@ const together = (p, q) => p.x === q.x && p.y === q.y;
 function status(p) {
   if (!p?._online) return '离线';
   if (p.dead || p.hp <= 0) return '倒下';
+  if (p._battle) return '战斗';
   if (p.enc) return '遭遇';
   if (p.busy) return p.busy.label;
   if (p.delve) return '探索遗迹';
