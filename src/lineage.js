@@ -41,6 +41,7 @@ const L = {
     if (p.sys === undefined) p.sys = null;
     if (p.soul === undefined) p.soul = null;
     if (typeof p.fortuneCd !== 'number') p.fortuneCd = 0;
+    for (const k of ['smoke', 'silverOilUntil', 'poisonOilUntil', 'holyUntil']) if (typeof p[k] !== 'number') p[k] = 0;
     if (!p.buffApplied || typeof p.buffApplied !== 'object') p.buffApplied = { combat: 0, trade: 0, speech: 0, survival: 0 };
     if (this.applyBuffs) this.applyBuffs(p);
     for (const k of Object.keys(p.skills || {})) if (p.skills[k] < 0) p.skills[k] = 0;
@@ -102,6 +103,7 @@ const L = {
     if (w.st.bounties) delete w.st.bounties[p.uid];
     p.dead = { cause, t: w.st.time, text };
     p.travel = null; p.enc = null; p.busy = null; p.escort = null; p.leader = null; p.sick = null; p.delve = null; p.tmaps = []; p.sys = null; p.soul = null;
+    p.smoke = 0; p.silverOilUntil = 0; p.poisonOilUntil = 0; p.holyUntil = 0;
     for (const cid of p.contracts || []) { const c = w.st.contracts[cid]; if (c) c.takers = c.takers.filter((u) => u !== p.uid); }
     p.contracts = []; p.letters = [];
     this.detachParty(p, '阵亡');

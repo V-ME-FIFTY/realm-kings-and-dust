@@ -8,11 +8,43 @@ const { clamp } = require('./sim');
 const irand = (a, b) => Math.floor(a + Math.random() * (b - a + 1));
 const pick = (a) => a[Math.floor(Math.random() * a.length)];
 
-const RELICS = ['镶银的古酒杯', '褪色的王冠残片', '刻着符文的铜护符', '古代金币袋', '象牙小雕像', '镀金的圣骨匣', '锈蚀的骑士纹章', '古老的羊皮地图'];
-const BOSS_RELICS = ['古王的黄金面具', '镶红宝石的权杖头', '失落王朝的玉玺', '嵌珍珠的圣物箱', '铭刻王名的金臂环'];
-const TIER4 = ['kingsblade', 'sunmace', 'mithrilmail', 'runeshield', 'crowcloak'];
-const OCCULT = ['nighteye', 'nighteye', 'ironblood', 'ironblood', 'runestone', 'scroll'];
-const BOSSES = ['古墓守卫', '骸骨骑士', '古王亡魂'];
+const RELICS = ['镶银的古酒杯', '褪色的王冠残片', '刻着符文的铜护符', '古代金币袋', '象牙小雕像', '镀金的圣骨匣', '锈蚀的骑士纹章', '古老的羊皮地图', '锈蚀的青铜镜', '破损的象牙梳', '褪色王室徽章', '无字墓碑拓片', '古代银币串', '黑曜石祭刀'];
+const BOSS_RELICS = ['古王的黄金面具', '镶红宝石的权杖头', '失落王朝的玉玺', '嵌珍珠的圣物箱', '铭刻王名的金臂环', '黑金王冠残片', '古王战马金嚼子', '失落王朝圣杯', '嵌宝石葬仪权杖', '焦黑银制魂匣'];
+const TIER4 = Object.keys(D.ITEMS).filter((k) => D.ITEMS[k].tier === 4 && D.ITEMS[k].slot && D.ITEMS[k].slot !== 'relic');
+const OCCULT = ['nighteye', 'nighteye', 'ironblood', 'ironblood', 'runestone', 'scroll', 'courtelixir', 'sainttears'];
+const GUARD_FOES = [
+  { name: '骷髅卫士', undead: true, minDanger: 1 },
+  { name: '一群巨鼠', beast: true, minDanger: 1 },
+  { name: '一伙盗墓贼', minDanger: 1 },
+  { name: '墓道盲蛛', beast: true, poison: 0.3, minDanger: 1 },
+  { name: '陪葬陶俑', undead: true, minDanger: 1 },
+  { name: '守墓野犬', beast: true, dmg: 1.1, minDanger: 1 },
+  { name: '断手骸骨', undead: true, minDanger: 1 },
+  { name: '一只食尸鬼', undead: true, dmg: 1.2, minDanger: 2 },
+  { name: '墓窖疫蝠', beast: true, poison: 0.35, minDanger: 2 },
+  { name: '铁链囚魂', undead: true, dmg: 1.2, minDanger: 2 },
+  { name: '石棺巨甲虫', beast: true, big: true, dmg: 1.25, minDanger: 2 },
+  { name: '无面祭司尸', undead: true, poison: 0.3, minDanger: 2 },
+  { name: '王陵石兽', big: true, dmg: 1.45, minDanger: 3 },
+  { name: '陪葬将军骸', undead: true, big: true, dmg: 1.5, minDanger: 3 },
+];
+const BOSSES = {
+  1: [
+    { name: '古墓守卫', undead: true, dmg: 1.2 },
+    { name: '守墓老卒魂', undead: true, dmg: 1.2 },
+    { name: '墓窖巨蛛母', beast: true, big: true, dmg: 1.25, poison: 0.4 },
+  ],
+  2: [
+    { name: '骸骨骑士', undead: true, dmg: 1.25 },
+    { name: '断头骑士骸', undead: true, dmg: 1.35 },
+    { name: '石棺吞尸兽', big: true, dmg: 1.4, poison: 0.35 },
+  ],
+  3: [
+    { name: '古王亡魂', undead: true, dmg: 1.3 },
+    { name: '枯萎王后魂', undead: true, dmg: 1.5, poison: 0.45 },
+    { name: '王陵石像王', undead: true, big: true, dmg: 1.55 },
+  ],
+};
 const DELVE_CD_DAYS = 3;
 
 const ROOM_TEXT = {
@@ -78,20 +110,22 @@ const DV = {
     const d = p.delve; const R = this.w.st.ruins[d.sid] || { danger: 1 }; const danger = R.danger || 1;
     if (d.depth >= d.max) {
       const isBlight = !!(this.w.st.arc && this.w.st.arc.kind === 'blight' && this.w.st.arc.src === d.sid);
-      const name = isBlight ? '枯萎之源·古王亡魂' : BOSSES[clamp(danger, 1, 3) - 1];
+      const bossDef = isBlight
+        ? { name: '枯萎之源·古王亡魂', undead: true, big: true, dmg: 1.45, poison: 0.3 }
+        : { ...pick(BOSSES[clamp(danger, 1, 3)]) };
+      const name = bossDef.name;
       const txt = isBlight
         ? `黑雾从裂开的地缝里疯狂涌出，整座主墓石壁渗满腐液！${name}手持残破王剑立在祭坛中央，四周草木化灰的源头正是它！`
         : `最深处的墓室里，一口石棺的盖子缓缓滑开——${name}提着锈剑站了起来，眼窝里燃着幽蓝的鬼火。它身后的石台上，堆着失落王朝的陪葬珍宝。`;
-      return { type: 'boss', boss: name, text: txt, opts: ROOM_OPTS.boss };
+      return { type: 'boss', boss: name, bossDef, text: txt, opts: ROOM_OPTS.boss };
     }
     const bag = [['trap', 22], ['chest', 24], ['guard', 24], ['altar', 14], ['passage', 16]];
     let r = Math.random() * 100; let type = 'passage';
     for (const [k, wt] of bag) { if (r < wt) { type = k; break; } r -= wt; }
     const room = { type, text: pick(ROOM_TEXT[type]), opts: ROOM_OPTS[type] };
     if (type === 'guard') {
-      const foes = [{ name: '骷髅卫士', undead: true }, { name: '一群巨鼠', beast: true }, { name: '一伙盗墓贼' }];
-      if (danger >= 2) foes.push({ name: '一只食尸鬼', undead: true, dmg: 1.2 });
-      room.foe = pick(foes);
+      const foes = GUARD_FOES.filter((f) => danger >= (f.minDanger || 1));
+      room.foe = { ...pick(foes) };
       room.text = room.text.replace('{foe}', room.foe.name);
     }
     return room;
@@ -176,7 +210,8 @@ const DV = {
           } else {
             const dmg = irand(4, 8);
             let t = `锁芯里弹出一根毒针，扎进了你的手指！（生命-${dmg}）锁也彻底卡死了。`;
-            if (!p.sick && Math.random() < 0.4) { p.sick = { until: w.st.time + irand(1, 2) * D.MIN_PER_DAY, kind: 'poison' }; t += '伤口迅速发黑——你中毒了！'; }
+            const ap = this.antiPoison ? this.antiPoison(p) : 0;
+            if (!p.sick && Math.random() < 0.4 * (1 - ap)) { p.sick = { until: w.st.time + irand(1, 2) * D.MIN_PER_DAY, kind: 'poison' }; t += '伤口迅速发黑——你中毒了！'; }
             say('bad', t);
             if (hurt(p, dmg, '毒性发作，你抽搐着倒下')) return;
           }
@@ -194,7 +229,15 @@ const DV = {
       }
       case 'guard': {
         if (opt === '战斗') return this.delveFight(p, room.foe, 1, 'guard');
-        const flee = (this.race(p).flee || 0) + (p.equip.cloak ? D.ITEMS[p.equip.cloak]?.fleeBonus || 0 : 0) + (this.fortuneFlee ? this.fortuneFlee(p) : 0);
+        const armorFlee = p.equip.armor ? (D.ITEMS[p.equip.armor]?.fleeBonus || 0) : 0;
+        const cloakFlee = p.equip.cloak ? (D.ITEMS[p.equip.cloak]?.fleeBonus || 0) : 0;
+        let smokeBonus = 0;
+        if (p.smoke > 0) {
+          smokeBonus = 5;
+          p.smoke = 0;
+          say('sys', `${p.name}掷出浓烟丸，借着弥漫的烟幕悄然贴墙潜行！（本次潜行+5）`);
+        }
+        const flee = (this.race(p).flee || 0) + armorFlee + cloakFlee + (this.fortuneFlee ? this.fortuneFlee(p) : 0) + smokeBonus;
         const c = this.check(p, p.skills.survival + flee + L - (party.length - 1), 12 + dep, '潜行');
         say('dice', c.line); this.gainXp(p, 'survival', 3);
         if (c.ok) {
@@ -245,7 +288,8 @@ const DV = {
       }
       case 'boss': {
         const str = danger * 5 + 8 + d.max * 2;
-        return this.delveFight(p, { name: room.boss, undead: true, dmg: 1.2, str }, 1, 'boss');
+        const bDef = room.bossDef || { name: room.boss, undead: true, dmg: 1.2 };
+        return this.delveFight(p, { ...bDef, str }, 1, 'boss');
       }
       default: return this.delveShow(p);
     }
@@ -254,7 +298,7 @@ const DV = {
   delveFight(p, foeDef, mod, why) {
     const d = p.delve; const w = this.w; const R = w.st.ruins[d.sid] || { danger: 1 }; const danger = R.danger || 1;
     const str = foeDef.str || (3 + danger * 3 + d.depth * 2);
-    const foe = { id: 'tmp', kind: 'delve', name: foeDef.name, beast: !!foeDef.beast, undead: !!foeDef.undead, dmg: foeDef.dmg || 1, str, hp: str, near: d.sid, tmp: true, x: p.x, y: p.y };
+    const foe = { id: 'tmp', kind: 'delve', name: foeDef.name, beast: !!foeDef.beast, big: !!foeDef.big, undead: !!foeDef.undead, dmg: foeDef.dmg || 1, poison: foeDef.poison || 0, str, hp: str, near: d.sid, tmp: true, x: p.x, y: p.y };
     d.lock = true; d.room = { ...d.room, opts: [] };
     const res = this.fight(p, 'monster', foe, mod); // temporary foe: never enters the world simulation
     const party = this.party(p);
@@ -353,7 +397,8 @@ const DV = {
 
   // ------------------------------------------------------------ heresy & the church
   addHeresy(p, n) {
-    if (n > 0 && p.equip && p.equip.relic === 'saintbone') n = Math.max(1, Math.floor(n * 0.5));
+    const mul = p.equip && p.equip.relic ? D.ITEMS[p.equip.relic]?.heresyMul : null;
+    if (n > 0 && mul) n = Math.max(1, Math.round(n * mul));
     const before = p.heresy || 0;
     p.heresy = clamp(before + n, 0, 100);
     if (before < 20 && p.heresy >= 20) this.msg(p.uid, 'bad', '你隐约觉得村里的神父看你的眼神不太对劲了。（异端嫌疑：在有教堂的地方祈祷、施舍可以洗刷）');
@@ -467,4 +512,4 @@ const DV = {
   },
 };
 
-module.exports = { delve: DV };
+module.exports = { delve: DV, GUARD_FOES, BOSSES, TIER4, OCCULT };

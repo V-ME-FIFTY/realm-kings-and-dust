@@ -1107,21 +1107,59 @@ class World {
         const p = Math.max(0, S.unrest - 40) / 1800 + (S.famine > 3 ? 0.012 : 0);
         if (rng.chance(p)) this.spawnGang(s.id);
       }
-      const mc = Object.keys(this.st.monsters).length;
-      if (mc < 20 && s.type === 'village' && winter && rng.chance(0.004)) this.spawnMonster('wolves', s.id);
-      if (mc < 20 && (s.type === 'village' || s.type === 'town') && winter && (s.region.b.T || s.region.b.U) && rng.chance(0.0018)) this.spawnMonster('direwolf', s.id);
-      if (mc < 20 && s.type === 'village' && rng.chance(0.0006)) this.spawnMonster('bear', s.id);
-      if (mc < 20 && s.type === 'village' && !winter && rng.chance(0.0012)) this.spawnMonster('boar', s.id);
-      if (mc < 20 && (s.type === 'village' || s.type === 'monastery') && (s.region.b.F || s.region.b.W) && rng.chance(0.0004)) this.spawnMonster('spider', s.id);
-      if (mc < 20 && (s.type === 'village' || s.type === 'monastery') && s.region.b.W && rng.chance(0.0005)) this.spawnMonster('basilisk', s.id);
+      const b = s.region.b;
+      const mc = () => Object.keys(this.st.monsters).length;
+      if (mc() < 34 && s.type === 'village' && winter && rng.chance(0.004)) this.spawnMonster('wolves', s.id);
+      if (mc() < 34 && (s.type === 'village' || s.type === 'town') && winter && (b.T || b.U) && rng.chance(0.0018)) this.spawnMonster('direwolf', s.id);
+      if (mc() < 34 && s.type === 'village' && rng.chance(0.0006)) this.spawnMonster('bear', s.id);
+      if (mc() < 34 && s.type === 'village' && !winter && rng.chance(0.0012)) this.spawnMonster('boar', s.id);
+      if (mc() < 34 && (s.type === 'village' || s.type === 'monastery') && (b.F || b.W) && rng.chance(0.0004)) this.spawnMonster('spider', s.id);
+      if (mc() < 34 && (s.type === 'village' || s.type === 'monastery') && b.W && rng.chance(0.0005)) this.spawnMonster('basilisk', s.id);
+      if (mc() < 34 && (s.type === 'village' || s.type === 'town') && (b.P || b.G || b.X) && rng.chance(0.0014)) this.spawnMonster('jackals', s.id);
+      if (mc() < 34 && (s.type === 'village' || s.type === 'town' || s.type === 'monastery') && (b.P || b.F || b.X || b.B) && rng.chance((S.famine || S.disease > 0.05) ? 0.003 : 0.0012)) this.spawnMonster('corvids', s.id);
+      if (mc() < 34 && (s.type === 'village' || s.type === 'town') && (b.P || b.G || b.F) && rng.chance(0.0014)) this.spawnMonster('strayhounds', s.id);
+      if (mc() < 34 && (s.type === 'village' || s.type === 'castle') && (b.F || b.T) && rng.chance(0.001)) this.spawnMonster('lynx', s.id);
+      if (mc() < 34 && s.type === 'village' && !winter && (b.F || b.T || b.G) && rng.chance(0.001)) this.spawnMonster('stag', s.id);
+      if (mc() < 34 && (s.type === 'village' || s.type === 'monastery') && b.W && rng.chance(0.0012)) this.spawnMonster('mireeel', s.id);
+      if (mc() < 34 && (b.X || b.B) && rng.chance(0.0025)) this.spawnMonster('ashhound', s.id);
+      if (mc() < 34 && (b.X || b.B) && rng.chance(0.002)) this.spawnMonster('bonefoot', s.id);
+      if (mc() < 34 && (s.type === 'village' || s.type === 'town' || s.type === 'castle') && (b.H || b.M) && rng.chance(0.001)) this.spawnMonster('cragcat', s.id);
+      if (mc() < 34 && (s.type === 'village' || s.type === 'town' || s.type === 'castle') && winter && (b.U || b.T) && rng.chance(0.0015)) this.spawnMonster('frosttusk', s.id);
+      if (mc() < 34 && (s.type === 'village' || s.type === 'town' || s.type === 'castle') && (b.M || b.H) && rng.chance(0.001)) this.spawnMonster('cavebats', s.id);
+      if (mc() < 34 && (s.type === 'village' || s.type === 'town') && (b.P || b.G || b.B || b.W) && rng.chance((S.disease > 0.05 || S.famine) ? 0.003 : 0.0009)) this.spawnMonster('plaguerats', s.id);
+      if (mc() < 34 && (s.type === 'village' || s.type === 'monastery') && b.W && rng.chance(0.001)) this.spawnMonster('bogcorpse', s.id);
+      if (mc() < 34 && (s.type === 'village' || s.type === 'town' || s.type === 'castle') && winter && (b.U || b.T) && rng.chance(0.001)) this.spawnMonster('frostwraith', s.id);
+      if (mc() < 34 && (s.type === 'village' || s.type === 'castle' || s.type === 'monastery') && (b.F || b.T || b.H) && rng.chance(0.0007)) this.spawnMonster('forestgiant', s.id);
     }
     if (gangCount < 3 && rng.chance(0.25)) { const live = this.geo.settlements.filter((s) => s.type === 'village' || s.type === 'town'); this.spawnGang(rng.pick(live).id); }
-    const monsterCount = Object.values(this.st.monsters).filter((x) => x.kind === 'troll' || x.kind === 'wyvern').length;
-    if (monsterCount < 2 && rng.chance(0.006)) { const near = this.geo.settlements.filter((s) => s.type !== 'ruin' && (s.region.b.M || s.region.b.H)); if (near.length) this.spawnMonster(rng.chance(0.75) ? 'troll' : 'wyvern', rng.pick(near).id); }
+    const EPIC_KINDS = ['troll', 'wyvern', 'stonewarden', 'ashknight', 'mirebehemoth', 'steppemammoth', 'mountainserpent', 'blightlord'];
+    const epicCount = Object.values(this.st.monsters).filter((x) => EPIC_KINDS.includes(x.kind)).length;
+    if (epicCount < 4 && rng.chance(0.012)) {
+      const epicPool = [
+        { kind: 'troll', check: (s) => s.type !== 'ruin' && (s.region.b.M || s.region.b.H), w: 3 },
+        { kind: 'wyvern', check: (s) => s.type !== 'ruin' && (s.region.b.M || s.region.b.H), w: 2 },
+        { kind: 'stonewarden', check: (s) => s.region.b.M || s.region.b.H || s.region.b.X, w: 2 },
+        { kind: 'ashknight', check: (s) => s.region.b.X || s.region.b.B, w: 2 },
+        { kind: 'mirebehemoth', check: (s) => s.type !== 'ruin' && s.region.b.W, w: 2 },
+        { kind: 'steppemammoth', check: (s) => s.type !== 'ruin' && (s.region.b.P || s.region.b.G), w: 2 },
+        { kind: 'mountainserpent', check: (s) => s.type !== 'ruin' && (s.region.b.M || s.region.b.H), w: 2 },
+        { kind: 'blightlord', check: (s) => (s.region.b.B || s.region.b.X) && !Object.values(this.st.monsters).some((x) => x.kind === 'blightlord'), w: 2 },
+      ].map((e) => ({ ...e, sites: this.geo.settlements.filter(e.check) })).filter((e) => e.sites.length);
+      if (epicPool.length) {
+        const chosen = rng.weighted(epicPool, (e) => e.w);
+        this.spawnMonster(chosen.kind, rng.pick(chosen.sites).id);
+      }
+    }
     for (const rid in this.st.ruins) {
       const R = this.st.ruins[rid]; R.treasure = Math.min(500, R.treasure + 0.5);
-      // ghouls crawl out of old graves around ruins, more often in the dark months
-      if (Object.keys(this.st.monsters).length < 20 && rng.chance(winter ? 0.004 : 0.002) && !Object.values(this.st.monsters).some((x) => x.kind === 'ghoul' && x.lair === +rid)) this.spawnMonster('ghoul', +rid);
+      const rg = this.sGeo(+rid);
+      const rb = rg?.region?.b || {};
+      // ghouls and undead crawl out of old graves around ruins, more often in the dark months
+      if (Object.keys(this.st.monsters).length < 34 && rng.chance(winter ? 0.004 : 0.002) && !Object.values(this.st.monsters).some((x) => x.kind === 'ghoul' && x.lair === +rid)) this.spawnMonster('ghoul', +rid);
+      if (Object.keys(this.st.monsters).length < 34 && (rb.X || rb.B || rb.F || rb.H) && rng.chance(winter ? 0.003 : 0.0015) && !Object.values(this.st.monsters).some((x) => x.kind === 'bonefoot' && x.lair === +rid)) this.spawnMonster('bonefoot', +rid);
+      if (Object.keys(this.st.monsters).length < 34 && (rb.X || rb.B) && rng.chance(0.002)) this.spawnMonster('ashhound', +rid);
+      if (Object.keys(this.st.monsters).length < 34 && rb.W && rng.chance(0.0015)) this.spawnMonster('bogcorpse', +rid);
+      if (Object.keys(this.st.monsters).length < 34 && winter && (rb.U || rb.T) && rng.chance(0.0015)) this.spawnMonster('frostwraith', +rid);
     }
   }
 

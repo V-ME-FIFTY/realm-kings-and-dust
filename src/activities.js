@@ -49,26 +49,28 @@ const ACTIVITIES = {
 
   // ------------------------------------------------------------ consumables & tavern drinks
   cmdUse(p, arg) {
+    const w = this.w;
     const q = (arg || '').trim();
-    if (!q) return this.msg(p.uid, 'err', '用法：使用 磨刀石 / 使用 解毒散 / 使用 强效药膏 / 使用 夜视魔药 / 喝酒');
+    if (!q) return this.msg(p.uid, 'err', '用法：使用 磨刀石 / 使用 行军苦茶 / 使用 浓烟丸 / 使用 银粉油 / 使用 兽脂毒膏 / 使用 圣水瓶 / 使用 解毒散 / 使用 强效药膏 / 使用 外科缝合包 / 使用 宫廷回春剂 / 使用 圣徒泪滴 / 使用 夜视魔药 / 喝酒');
     if (/麦酒|酒/.test(q)) return this.cmdDrink(p);
     const k = this.findItem(q);
     if (!k) return this.msg(p.uid, 'err', `没有“${q}”这种物品。`);
     if (this.useOccult && this.useOccult(p, k)) return;
     if (k === 'torch') return this.msg(p.uid, 'sys', '火把会在你深入古遗迹（“探索”）时自动点燃。');
+    const it = D.ITEMS[k];
     if (['bandage', 'salve', 'antidote'].includes(k)) {
-      if (!p.items.includes(k)) return this.msg(p.uid, 'err', `你背包里没有${D.ITEMS[k].name}。`);
+      if (!p.items.includes(k)) return this.msg(p.uid, 'err', `你背包里没有${it.name}。`);
       if (k === 'antidote') {
         p.items.splice(p.items.indexOf('antidote'), 1);
         const wasPoison = p.sick && p.sick.kind === 'poison';
         if (wasPoison) p.sick = null;
-        const heal = D.ITEMS.antidote.heal + p.skills.survival;
+        const heal = it.heal + p.skills.survival;
         p.hp = Math.min(this.maxHp(p), p.hp + heal);
         return this.msg(p.uid, 'good', `你服下解毒散。（生命+${heal}${wasPoison ? '，体内毒素已清！' : ''}）`);
       }
       if (k === 'salve') {
         p.items.splice(p.items.indexOf('salve'), 1);
-        const heal = D.ITEMS.salve.heal + p.skills.survival * 2;
+        const heal = it.heal + p.skills.survival * 2;
         p.hp = Math.min(this.maxHp(p), p.hp + heal);
         if (p.sick && Math.random() < 0.6 + p.skills.survival * 0.06) { p.sick = null; return this.msg(p.uid, 'good', `强效药膏药力发散，你的病痛痊愈了！（生命+${heal}）`); }
         if (p.sick) p.sick.until -= D.MIN_PER_DAY * 1.5;
@@ -85,8 +87,105 @@ const ACTIVITIES = {
       p.sharp = 2;
       return this.msg(p.uid, 'good', `你蘸水用磨刀石细细打磨${D.ITEMS[p.equip.weapon].name}，刃口寒光逼人！（下场战斗掷骰 +2）`);
     }
-    if (D.ITEMS[k]?.slot) return this.cmdEquip(p, q);
-    this.msg(p.uid, 'err', `${D.ITEMS[k].name}不能这样使用。`);
+    if (k === 'marchtea') {
+      const idx = p.items.indexOf(k);
+      if (idx < 0) return this.msg(p.uid, 'err', `你背包里没有${it.name}。`);
+      p.items.splice(idx, 1);
+      p.fatigue = Math.max(0, p.fatigue - it.fatigueHeal);
+      p.hunger = Math.max(0, p.hunger - 5);
+      return this.msg(p.uid, 'good', `你泡服了一包行军苦茶，苦香提神，疲乏顿减。（疲劳-${it.fatigueHeal}，饥饿-5）`);
+    }
+    if (k === 'ashpoultice') {
+      const idx = p.items.indexOf(k);
+      if (idx < 0) return this.msg(p.uid, 'err', `你背包里没有${it.name}。`);
+      p.items.splice(idx, 1);
+      const heal = it.heal + p.skills.survival;
+      p.hp = Math.min(this.maxHp(p), p.hp + heal);
+      return this.msg(p.uid, 'good', `你将灰药敷包按在伤处，血很快止住了。（生命+${heal}）`);
+    }
+    if (k === 'smokepellet') {
+      const idx = p.items.indexOf(k);
+      if (idx < 0) return this.msg(p.uid, 'err', `你背包里没有${it.name}。`);
+      if (p.smoke > 0) return this.msg(p.uid, 'sys', '你已将浓烟丸攥在袖口，遇险时随时可脱身。');
+      p.items.splice(idx, 1);
+      p.smoke = 1;
+      return this.msg(p.uid, 'good', '你将一枚浓烟丸扣在掌心，随时准备脱身。（下次逃跑或遗迹潜行检定 +5）');
+    }
+    if (k === 'silveroil') {
+      const idx = p.items.indexOf(k);
+      if (idx < 0) return this.msg(p.uid, 'err', `你背包里没有${it.name}。`);
+      if (!p.equip.weapon) return this.msg(p.uid, 'err', '你手里还没装备武器，没法涂抹银粉油。');
+      p.items.splice(idx, 1);
+      p.silverOilUntil = w.st.time + 6 * 60;
+      return this.msg(p.uid, 'good', `你将银粉油细细涂在${D.ITEMS[p.equip.weapon].name}刃口上，剑锋泛起冷白银辉！（6个时辰内对亡灵战斗掷骰 +3）`);
+    }
+    if (k === 'beastpoison') {
+      const idx = p.items.indexOf(k);
+      if (idx < 0) return this.msg(p.uid, 'err', `你背包里没有${it.name}。`);
+      if (!p.equip.weapon) return this.msg(p.uid, 'err', '你手里还没装备武器，没法涂抹兽脂毒膏。');
+      p.items.splice(idx, 1);
+      p.poisonOilUntil = w.st.time + 6 * 60;
+      p.sharp = Math.max(p.sharp || 0, 2);
+      return this.msg(p.uid, 'good', `你将暗绿的兽脂毒膏抹上${D.ITEMS[p.equip.weapon].name}，刃锋寒气森然！（6个时辰内对野兽/强盗战斗掷骰 +2，并获得锋刃 +2）`);
+    }
+    if (k === 'holywater') {
+      const idx = p.items.indexOf(k);
+      if (idx < 0) return this.msg(p.uid, 'err', `你背包里没有${it.name}。`);
+      p.items.splice(idx, 1);
+      p.holyUntil = w.st.time + 6 * 60;
+      const heal = it.heal + Math.floor(p.skills.survival / 2);
+      p.hp = Math.min(this.maxHp(p), p.hp + heal);
+      const wash = p.heresy > 0 ? Math.min(p.heresy, 4) : 0;
+      if (wash) p.heresy = Math.max(0, p.heresy - wash);
+      return this.msg(p.uid, 'good', `你将圣水洒在兵刃与额间，清冽气息涤荡阴寒。（生命+${heal}，6个时辰内对亡灵战斗掷骰 +2${wash ? `，异端嫌疑-${wash}` : ''}）`);
+    }
+    if (k === 'surgeonskit') {
+      const idx = p.items.indexOf(k);
+      if (idx < 0) return this.msg(p.uid, 'err', `你背包里没有${it.name}。`);
+      p.items.splice(idx, 1);
+      const heal = it.heal + p.skills.survival * 2;
+      p.hp = Math.min(this.maxHp(p), p.hp + heal);
+      if (p.sick) {
+        if (Math.random() < 0.5 + (it.cureBonus || 0) + p.skills.survival * 0.05) {
+          p.sick = null;
+          return this.msg(p.uid, 'good', `你用外科缝合包清创缝合、辅以药引，沉疴彻底痊愈！（生命+${heal}）`);
+        }
+        p.sick.until -= D.MIN_PER_DAY * 2;
+        return this.msg(p.uid, 'good', `你用外科缝合包妥善处理了创口，病情大为好转。（生命+${heal}）`);
+      }
+      return this.msg(p.uid, 'good', `你用外科缝合包细细清创包扎，伤势迅速稳住。（生命+${heal}）`);
+    }
+    if (k === 'courtelixir') {
+      const idx = p.items.indexOf(k);
+      if (idx < 0) return this.msg(p.uid, 'err', `你背包里没有${it.name}。`);
+      p.items.splice(idx, 1);
+      const heal = it.heal + p.skills.survival * 2;
+      p.hp = Math.min(this.maxHp(p), p.hp + heal);
+      p.fatigue = Math.max(0, p.fatigue - it.fatigueHeal);
+      return this.msg(p.uid, 'good', `你仰首饮下珍贵的宫廷回春剂，暖流瞬间涌遍四肢百骸！（生命+${heal}，疲劳-${it.fatigueHeal}）`);
+    }
+    if (k === 'sainttears') {
+      const idx = p.items.indexOf(k);
+      if (idx < 0) return this.msg(p.uid, 'err', `你背包里没有${it.name}。`);
+      p.items.splice(idx, 1);
+      const heal = it.heal + p.skills.survival * 2;
+      p.hp = Math.min(this.maxHp(p), p.hp + heal);
+      let statusMsg = '';
+      if (p.sick) {
+        if (p.sick.kind === 'poison' || Math.random() < 0.45 + (it.cureBonus || 0) + p.skills.survival * 0.05) {
+          p.sick = null;
+          statusMsg = '，体内毒疫涤荡一空';
+        } else {
+          p.sick.until -= D.MIN_PER_DAY * 2;
+          statusMsg = '，病痛大幅消退';
+        }
+      }
+      const wash = p.heresy > 0 ? Math.min(p.heresy, it.holyCleanse || 10) : 0;
+      if (wash) p.heresy = Math.max(0, p.heresy - wash);
+      return this.msg(p.uid, 'good', `你将圣徒泪滴轻点眉心与创口，温润圣光抚平痛楚！（生命+${heal}${statusMsg}${wash ? `，异端嫌疑-${wash}` : ''}）`);
+    }
+    if (it?.slot) return this.cmdEquip(p, q);
+    this.msg(p.uid, 'err', `${it.name}不能这样使用。`);
   },
 
   cmdDrink(p) {

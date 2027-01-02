@@ -10,7 +10,7 @@ const rand = (a, b) => a + Math.random() * (b - a);
 const irand = (a, b) => Math.floor(rand(a, b + 1));
 const pick = (a) => a[Math.floor(Math.random() * a.length)];
 const NAME_RE = /^[\u4e00-\u9fa5A-Za-z0-9_·]{2,12}$/;
-const RELICS = ['镶银的古酒杯', '褪色的王冠残片', '刻着符文的铜护符', '古代金币袋', '象牙小雕像', '镀金的圣骨匣', '锈蚀的骑士纹章', '古老的羊皮地图'];
+const RELICS = ['镶银的古酒杯', '褪色的王冠残片', '刻着符文的铜护符', '古代金币袋', '象牙小雕像', '镀金的圣骨匣', '锈蚀的骑士纹章', '古老的羊皮地图', '锈蚀的青铜镜', '破损的象牙梳', '褪色王室徽章', '无字墓碑拓片', '古代银币串', '黑曜石祭刀'];
 
 const HELP = `【常用指令】（也可直接点击下方按钮或右侧“指南”面板）
 看 —— 观察四周　　状态 —— 查看角色　　背包 —— 查看物品　　地图 —— 已知地点
@@ -117,7 +117,7 @@ class Game {
       stats: { kills: 0, deliveries: 0, tiles: 0, deaths: 0 }, known: null, lastSeen: Date.now(),
       age0: irand(R.age[0], R.age[1]), bornT: w.st.time, gen: 1, lineage: [], meritBy: {}, banned: {},
       title: null, knightOf: null, service: null, sick: null, dead: null, feud: null,
-      estates: {}, citizenship: {}, guild: null, sharp: 0, courageUntil: 0, lastEstateDay: w.day,
+      estates: {}, citizenship: {}, guild: null, sharp: 0, smoke: 0, courageUntil: 0, silverOilUntil: 0, poisonOilUntil: 0, holyUntil: 0, lastEstateDay: w.day,
       heresy: 0, delve: null, delveCd: {}, sightUntil: 0, furyUntil: 0, blessUntil: 0, ward: 0,
       tmaps: [], sys: null, soul: null, fortuneCd: 0, buffApplied: { combat: 0, trade: 0, speech: 0, survival: 0 },
     };
@@ -196,7 +196,7 @@ class Game {
   S(p) { return p.sid != null ? this.w.st.settlements[p.sid] : null; }
   race(p) { return D.RACES[p.race] || D.RACES.human; }
   maxHp(p) { return this.race(p).hp; }
-  carryCap(p) { return 14 + (this.race(p).carry || 0) + (p.equip.mount ? D.ITEMS[p.equip.mount].carry : 0); }
+  carryCap(p) { return 14 + (this.race(p).carry || 0) + (p.equip.mount ? (D.ITEMS[p.equip.mount]?.carry || 0) : 0) + (p.equip.relic ? (D.ITEMS[p.equip.relic]?.carry || 0) : 0); }
   load(p) { return Object.values(p.goods).reduce((a, b) => a + b, 0); }
   addItem(p, key, autoEquip) {
     const it = D.ITEMS[key]; if (!it) return;
@@ -208,7 +208,19 @@ class Game {
     let a = 0; for (const s of ['armor', 'helmet', 'shield', 'cloak']) if (p.equip[s]) a += D.ITEMS[p.equip[s]]?.def || 0;
     return a * (this.race(p).armor || 1);
   }
-  armorCut(p) { const wp = p.equip.weapon ? D.ITEMS[p.equip.weapon] : null; return (1 - ((wp && wp.guard) || 0)) / (1 + this.armorDef(p) * 0.04); }
+  armorCut(p) {
+    const wp = p.equip.weapon ? D.ITEMS[p.equip.weapon] : null;
+    const sh = p.equip.shield ? D.ITEMS[p.equip.shield] : null;
+    const guard = Math.min(0.45, ((wp && wp.guard) || 0) + ((sh && sh.guard) || 0));
+    return (1 - guard) / (1 + this.armorDef(p) * 0.04);
+  }
+  antiPoison(p) {
+    let ap = 0;
+    for (const s of ['armor', 'helmet', 'relic']) {
+      if (p.equip && p.equip[s]) ap += D.ITEMS[p.equip[s]]?.antiPoison || 0;
+    }
+    return Math.min(0.85, ap);
+  }
   power(p) {
     const W = p.equip.weapon ? D.ITEMS[p.equip.weapon].atk : 1;
     const H = p.equip.mount ? (D.ITEMS[p.equip.mount].atk || 0) : 0;
@@ -252,6 +264,10 @@ class Game {
     }));
     const buffs = [];
     if (p.sharp > 0) buffs.push(`锋刃+${p.sharp}`);
+    if (p.smoke > 0) buffs.push('烟丸+5');
+    if (p.silverOilUntil > w.st.time) buffs.push('银油+3');
+    if (p.poisonOilUntil > w.st.time) buffs.push('毒膏+2');
+    if (p.holyUntil > w.st.time) buffs.push('圣水+2');
     if (p.courageUntil > w.st.time) buffs.push('酒胆+1');
     if (w.st.bounties && w.st.bounties[p.uid]) buffs.push(`通缉:${D.money(w.st.bounties[p.uid].amount)}`);
     if (p.sightUntil > w.st.time) buffs.push('夜视');
@@ -357,13 +373,17 @@ class Game {
     const R = this.race(p); const bc = w.geo.biome[i];
     if (!w.geo.road[i] && R.hills && (bc === 'H' || bc === 'M')) h *= R.hills;
     if (R.plains && (bc === 'P' || bc === 'G')) h *= R.plains;
-    if (p.equip.armor && D.ITEMS[p.equip.armor].heavy) h *= 1.1;
+    const heavyCount = (p.equip.armor && D.ITEMS[p.equip.armor]?.heavy ? 1 : 0) + (p.equip.shield && D.ITEMS[p.equip.shield]?.heavy ? 1 : 0);
+    if (heavyCount === 1) h *= 1.1;
+    else if (heavyCount >= 2) h *= 1.15;
     if (p.equip.mount) h *= D.ITEMS[p.equip.mount].speed;
     if (p.equip.relic && D.ITEMS[p.equip.relic]?.speedMul) h *= D.ITEMS[p.equip.relic].speedMul;
     const { x, y } = w.xy(i); const wx = w.weatherAt(x, y).kind;
-    const cloak = p.equip.cloak ? D.ITEMS[p.equip.cloak] : null;
-    if (wx === '暴雨' || wx === '暴风雪') h *= (wx === '暴风雪' && cloak?.coldProof) ? 1.15 : (wx === '暴雨' && (cloak?.weatherProof || cloak?.coldProof)) ? 1.2 : 1.5;
-    else if (wx === '雪' || wx === '雾') h *= ((wx === '雪' && cloak?.coldProof) || (wx === '雾' && (cloak?.weatherProof || cloak?.coldProof))) ? 1.05 : 1.2;
+    const worn = ['cloak', 'armor', 'helmet', 'mount'].map((s) => (p.equip[s] ? D.ITEMS[p.equip[s]] : null)).filter(Boolean);
+    const coldProof = worn.some((it) => it.coldProof);
+    const weatherProof = coldProof || worn.some((it) => it.weatherProof);
+    if (wx === '暴雨' || wx === '暴风雪') h *= (wx === '暴风雪' && coldProof) ? 1.15 : (wx === '暴雨' && weatherProof) ? 1.2 : 1.5;
+    else if (wx === '雪' || wx === '雾') h *= ((wx === '雪' && coldProof) || (wx === '雾' && weatherProof)) ? 1.05 : 1.2;
     if (p.fatigue > 85) h *= 1.4;
     if (this.load(p) > this.carryCap(p)) h *= 1.8;
     return h * 60;
@@ -459,7 +479,7 @@ class Game {
     } else {
       const M = D.MONSTERS[ref.kind];
       text = M ? M.encText.replace('{n}', ref.str) : `${ref.name}向你扑了过来！`;
-      if (ref.kind === 'ghoul' && (w.hour < 5 || w.hour >= 21)) text += '（夜里的食尸鬼格外凶猛）';
+      if (M && M.night && (w.hour < 5 || w.hour >= 21)) text += `（夜里的${ref.name}格外凶猛）`;
       opts = ['战斗', '逃跑']; def = '逃跑';
       p.enc = { kind, id: ref.id, text, opts, default: def, expires: w.st.time + 60 };
     }
@@ -850,7 +870,7 @@ class Game {
     for (const [k, it] of Object.entries(D.ITEMS)) {
       if (!tierOk(it.tier) || it.slot === 'relic') continue;
       if (['weapon', 'armor', 'helmet', 'shield', 'cloak'].includes(it.slot)) { if (!smith && it.slot !== 'cloak') continue; if (it.slot === 'cloak' && !smith && !big) continue; list.push({ k, price: D.r2(it.price * wf * pm) }); }
-      else if (it.slot === 'mount') { if (big || type === 'castle') list.push({ k, price: D.r2(it.price * mf * pm) }); }
+      else if (it.slot === 'mount') { if (big || type === 'castle' || (it.tier === 1 && type === 'village')) list.push({ k, price: D.r2(it.price * mf * pm) }); }
       else list.push({ k, price: D.r2(it.price * pm) });
     }
     return list;
@@ -870,15 +890,26 @@ class Game {
     if (it.coldProof) t.push('御寒防雪');
     else if (it.weatherProof) t.push('防雨雾');
     if (it.speed) t.push('速度×' + (1 / it.speed).toFixed(1) + ' 负重+' + it.carry);
+    if (it.antiPoison && !it.relicDesc) t.push(`抗毒${Math.round(it.antiPoison * 100)}%`);
+    if (it.rollBonus && !it.relicDesc) t.push(`战斗+${it.rollBonus}`);
+    if (it.undeadBane && !it.relicDesc) t.push(`克亡灵+${it.undeadBane}`);
+    if (it.sneakMul && !it.relicDesc) t.push(`遇匪-${Math.round((1 - it.sneakMul) * 100)}%`);
     if (it.heal) t.push('疗伤+' + it.heal);
+    if (it.fatigueHeal) t.push('解乏+' + it.fatigueHeal);
     if (it.curePoison) t.push('立解奇毒');
     if (it.cureBonus) t.push('强效祛病');
     if (it.sharp) t.push(`磨刃+${it.sharp}`);
+    if (it.smokeBomb) t.push('下次逃跑/潜行+5');
+    if (it.silverOil) t.push('6时辰克亡灵+3');
+    if (it.poisonOil) t.push('6时辰克野兽/强盗+2·磨刃+2');
+    if (it.holyWater) t.push('6时辰克亡灵+2·洗刷异端');
+    if (it.holyCleanse) t.push(`异端-${it.holyCleanse}`);
     if (it.fleeBonus && !it.relicDesc) t.push(`逃跑潜行+${it.fleeBonus}`);
     if (it.elixir === 'sight') t.push('12时辰夜视·探索+2');
     if (it.elixir === 'fury') t.push('6时辰战斗+2·回血');
     if (it.talisman) t.push('挡下一次死亡');
     if (it.occultScroll) t.push('显现全部古遗迹');
+    if (it === D.ITEMS.torch) t.push('遗迹照明·拆阱+2');
     if (it.relicDesc) t.push(it.relicDesc);
     if (it.tier === 4 && it.slot) t.push(it.slot === 'relic' ? '奇遇遗物' : '古墓珍品');
     return t.join(' ');
@@ -927,7 +958,8 @@ class Game {
     if (this.applyBuffs) this.applyBuffs(p);
   }
   cmdUnequip(p, arg) {
-    const slot = Object.keys(p.equip).find((s) => p.equip[s] && D.ITEMS[p.equip[s]].name.includes(arg));
+    const slot = Object.keys(p.equip).find((s) => p.equip[s] && D.ITEMS[p.equip[s]].name === arg)
+      || Object.keys(p.equip).find((s) => p.equip[s] && D.ITEMS[p.equip[s]].name.includes(arg));
     if (!slot) return this.msg(p.uid, 'err', '你没装备这个。');
     p.items.push(p.equip[slot]); this.msg(p.uid, 'sys', `你卸下了${D.ITEMS[p.equip[slot]].name}。`); p.equip[slot] = null;
     if (this.applyBuffs) this.applyBuffs(p);
