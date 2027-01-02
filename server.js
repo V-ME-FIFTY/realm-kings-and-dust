@@ -53,13 +53,34 @@ async function loadOrCreateWorld() {
   return w;
 }
 
+let savingWorldPromise = null;
+let queuedSaveReason = null;
+
 async function saveWorld(reason) {
-  try {
-    world.st.lastReal = Date.now();
-    const bytes = await store.saveWorld(world.st);
-    worldDirty = false;
-    console.log(`World saved (${reason}, ${Math.round(bytes / 1024)}KB)`);
-  } catch (e) { console.error('saveWorld failed:', e.message); }
+  if (savingWorldPromise) {
+    queuedSaveReason = reason;
+    return savingWorldPromise;
+  }
+  savingWorldPromise = (async () => {
+    let currentReason = reason;
+    while (currentReason) {
+      queuedSaveReason = null;
+      worldDirty = false;
+      world.st.lastReal = Date.now();
+      try {
+        const bytes = await store.saveWorld(world.st);
+        console.log(`World saved (${currentReason}, ${Math.round(bytes / 1024)}KB)`);
+      } catch (e) {
+        worldDirty = true;
+        console.error('saveWorld failed:', e.message);
+        break;
+      }
+      // New ticks leave worldDirty set for the next periodic save.
+      currentReason = queuedSaveReason;
+    }
+    savingWorldPromise = null;
+  })();
+  return savingWorldPromise;
 }
 
 async function refreshConfig() {

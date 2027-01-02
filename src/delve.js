@@ -168,6 +168,8 @@ const DV = {
     const R = w.st.ruins[d.sid] || { treasure: 0, danger: 1 }; const danger = R.danger || 1;
     const L = this.delveLightBonus(d); const dep = d.depth;
     const party = this.party(p); const uids = party.map((m) => m.uid);
+    const hasHunter = party.some((m) => m.bg === 'hunter');
+    const hasPeddler = party.some((m) => m.bg === 'peddler');
     const say = (k, t) => { for (const u of uids) this.msg(u, k, t); };
     const hurt = (m, dmg, why) => {
       m.hp -= dmg;
@@ -177,7 +179,7 @@ const DV = {
     switch (room.type) {
       case 'trap': {
         if (opt === '拆阱') {
-          const c = this.check(p, p.skills.survival + L + (d.light === 'torch' ? 2 : 0), 11 + 2 * dep, '拆除机关');
+          const c = this.check(p, p.skills.survival + L + (d.light === 'torch' ? 2 : 0) + (hasHunter ? 2 : 0), 11 + 2 * dep, '拆除机关');
           say('dice', c.line); this.gainXp(p, 'survival', 4);
           if (c.ok) {
             let t = '你屏住呼吸，用匕首尖挑断了绊索，机关咔哒一声卡死了。';
@@ -198,7 +200,7 @@ const DV = {
         return this.delveAdvance(p);
       }
       case 'chest': {
-        const want = irand(10, 22) * (1 + 0.5 * dep) * (0.7 + 0.3 * danger);
+        const want = irand(10, 22) * (1 + 0.5 * dep) * (0.7 + 0.3 * danger) * (hasPeddler ? 1.15 : 1);
         if (opt === '撬锁') {
           const c = this.check(p, Math.max(p.skills.survival, p.skills.trade) + L, 12 + dep, '撬锁');
           say('dice', c.line); this.gainXp(p, 'survival', 3);
@@ -238,7 +240,7 @@ const DV = {
           say('sys', `${p.name}掷出浓烟丸，借着弥漫的烟幕悄然贴墙潜行！（本次潜行+5）`);
         }
         const flee = (this.race(p).flee || 0) + armorFlee + cloakFlee + (this.fortuneFlee ? this.fortuneFlee(p) : 0) + smokeBonus;
-        const c = this.check(p, p.skills.survival + flee + L - (party.length - 1), 12 + dep, '潜行');
+        const c = this.check(p, p.skills.survival + flee + L + (hasHunter ? 2 : 0) - (party.length - 1), 12 + dep, '潜行');
         say('dice', c.line); this.gainXp(p, 'survival', 3);
         if (c.ok) {
           let t = `你们贴着阴影从${room.foe.name}身后溜了过去，它毫无察觉。`;
@@ -351,7 +353,9 @@ const DV = {
 
   delveAdvance(p) {
     const d = p.delve; if (!d) return;
-    for (const m of this.party(p)) { m.fatigue = Math.min(100, m.fatigue + 5); if (this.sysHook) this.sysHook(m, 'delve', 1); }
+    const party = this.party(p);
+    const stepFatigue = party.some((m) => m.bg === 'novice') ? 3 : 5;
+    for (const m of party) { m.fatigue = Math.min(100, m.fatigue + stepFatigue); if (this.sysHook) this.sysHook(m, 'delve', 1); }
     d.depth++;
     if (d.depth > d.max) return this.delveExit(p, 'boss');
     d.room = this.delveRoom(p);

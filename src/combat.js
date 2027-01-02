@@ -124,6 +124,9 @@ const C = {
     if (m.poisonOilUntil > w.st.time && ((M && M.beast) || !M)) { bonus += 2; tags.push('毒膏+2'); }
     if (m.holyUntil > w.st.time && M && M.undead) { bonus += 2; tags.push('圣水克亡灵+2'); }
     if (party.length > 1 && m.guild && party.some((o) => o !== m && o.guild === m.guild)) { bonus += 1; tags.push('结社协同+1'); }
+    if (party.length > 1 && m.bg !== 'squire' && party.some((o) => o !== m && o.bg === 'squire' && o.hp > 0)) { bonus += 1; tags.push('扈从盾卫+1'); }
+    if (party.length > 1 && M?.beast && party.some((o) => o.bg === 'hunter' && o.hp > 0)) { bonus += 1; tags.push('猎人识兽+1'); }
+    if (m.legacy === 'martial') { bonus += 1; tags.push('将门家风+1'); }
     const rb0 = wep.ranged ? (wep.rangedBonus || 3) : 0;
     if (rb0) tags.push(`首回合远程+${rb0}`);
     const critMin = wep.crit || 20;
@@ -281,6 +284,17 @@ const C = {
       }
     } else {
       addAftermath(`${party.length > 1 ? '你们' : '你'}不敌${enemyName}……`);
+    }
+
+    if (win && party.length > 1 && party.some((o) => !o.dead && o.bg === 'novice' && o.hp > 0)) {
+      let healedAny = false;
+      for (const m of party) {
+        if (!m.dead && m.hp > 0 && m.hp < this.maxHp(m)) {
+          m.hp = Math.min(this.maxHp(m), m.hp + 5);
+          healedAny = true;
+        }
+      }
+      if (healedAny) addAftermath('战后修士替负伤的同伴简单包扎（存活伤员生命+5）。');
     }
 
     const slain = kind === 'monster' && win && ref.hp <= ref.str * 0.25;

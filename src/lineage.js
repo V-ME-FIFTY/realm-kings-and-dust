@@ -12,6 +12,11 @@ const CAUSE_TEXT = { gang: '死于强盗刀下', monster: '葬身兽口', hunger
 const PROTECT_DAYS = 30;
 const HEIR_PROTECT_DAYS = 7;
 const SKILL_NAME = { combat: '武艺', trade: '商贸', speech: '口才', survival: '野外' };
+const LEGACY_INFO = {
+  noble: { name: '勋贵门楣', desc: '先祖曾受封爵位，拜见与参军声望起步更高' },
+  martial: { name: '将门家风', desc: '先祖百战成名，组队作战自带+1战技协同' },
+  merchant: { name: '商贾世家', desc: '先祖广通有无，继承遗产折算率提升' },
+};
 
 const L = {
   yearMin() { return D.MIN_PER_DAY * D.DAYS_PER_YEAR; },
@@ -94,9 +99,11 @@ const L = {
     for (const k of ['s', 'f']) for (const [id, v] of Object.entries(p.rep[k] || {})) if (Math.abs(v) >= 2) rep[k][id] = Math.round(v / 2);
     const estateSids = Object.keys(p.estates || {}).filter((k) => p.estates[k]?.house);
     const home = estateSids.length ? +estateSids[0] : (p.service && p.service.kind === 'garrison' ? p.service.sid : p.home);
+    const legacy = p.title ? 'noble' : ((rec.kills >= 15 || maxMerit >= 50) ? 'martial' : (rec.deliveries >= 12 ? 'merchant' : (p.legacy || null)));
     p.estate = {
-      gold: Math.floor(wealth * (cause === 'old' ? 0.9 : gm)), rep, skill: best ? best[0] : null,
+      gold: Math.floor(wealth * (cause === 'old' ? 0.9 : (legacy === 'merchant' ? Math.min(0.85, gm + 0.1) : gm))), rep, skill: best ? best[0] : null,
       heirloom: p.equip.weapon || null, home, feud: cause === 'gang' && killer ? killer : (p.feud || null),
+      legacy,
     };
     // detach from the world (personal outlaw bounty dies with the person; estates & fiefs pass to heir)
     if (p.service) p.service = null;
@@ -162,6 +169,8 @@ const L = {
     if (est.skill && n.skills[est.skill] < 10) n.skills[est.skill]++;
     if (est.heirloom && D.ITEMS[est.heirloom]) this.addItem(n, est.heirloom, false);
     n.lineage = p.lineage || []; n.feud = est.feud || null; n.gen = (p.gen || 1) + 1;
+    n.legacy = est.legacy || null;
+    if (n.legacy === 'noble' && n.sid != null) { n.rep.s[n.sid] = (n.rep.s[n.sid] || 0) + 4; }
     const R = D.RACES[n.race]; n.age0 = irand(R.age[0], R.age[0] + 3); n.bornT = w.st.time; n.worldSeed = p.worldSeed;
     n.stats.deaths = 0;
     // Hereditary Barony fief passes to the heir
@@ -258,7 +267,8 @@ const L = {
 
   cmdLineage(p) {
     const lin = p.lineage || [];
-    const head = `【${p.name}的家谱】你是家族第${p.gen || 1}代，今年${this.ageInt(p)}岁。${p.feud ? `\n家仇：${p.feud}` : ''}`;
+    const legacyLine = p.legacy && LEGACY_INFO[p.legacy] ? `\n家风：${LEGACY_INFO[p.legacy].name}（${LEGACY_INFO[p.legacy].desc}）` : '';
+    const head = `【${p.name}的家谱】你是家族第${p.gen || 1}代，今年${this.ageInt(p)}岁。${legacyLine}${p.feud ? `\n家仇：${p.feud}` : ''}`;
     if (!lin.length) return this.msg(p.uid, 'sys', `${head}\n你是家族的第一代，往后的故事由你来写。`);
     this.msg(p.uid, 'sys', head + '\n' + lin.map((r) => `第${r.gen}代 ${r.title ? r.title + ' ' : ''}${r.name}（${r.race ? r.race + '·' : ''}${r.bg}）${r.bornYear}—${r.diedYear}，享年${r.age}岁，于${r.place}${r.cause}。杀敌${r.kills}，交付${r.deliveries}${r.merit ? `，军功${r.merit}` : ''}`).join('\n'));
   },

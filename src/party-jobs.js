@@ -28,7 +28,35 @@ const JOBS = [
   },
 ];
 
-const findJob = (id) => JOBS.find((job) => job.id === Number(id));
+const DYNAMIC_JOBS = [
+  {
+    id: 5, title: '急粮驰援', min: 2, max: 5, needs: ['peddler'], pay: 36, journey: true,
+    text: '城中粮价吃紧。货郎清点急粮押往邻城互通有无，击退拦路饥匪后就地交付。',
+    call: '饥匪盯上了粮车，亮出兵刃护住麻袋！',
+    enemy: { name: '拦路劫粮的流寇', str: 13 },
+  },
+  {
+    id: 6, title: '边防清剿', min: 2, max: 5, needs: ['squire'], pay: 32,
+    text: '战乱引来溃兵与悍匪窥伺城防。扈从整队出城弹压，肃清外围据点。',
+    call: '林边营火未熄，溃兵散勇提刀围了上来！',
+    enemy: { name: '盘踞郊野的溃兵', str: 14 },
+  },
+  {
+    id: 7, title: '防疫巡诊', min: 2, max: 5, needs: ['novice'], pay: 22, reliefDisease: 0.04,
+    text: '街巷疫气蔓延。修士调配草药，每名队员分头巡检坊巷水井，再由队长汇总交付。',
+  },
+];
+const findJob = (id) => JOBS.find((job) => job.id === Number(id)) || DYNAMIC_JOBS.find((job) => job.id === Number(id));
+function availableJobsFor(game, sid) {
+  const list = [...JOBS];
+  const w = game.w;
+  const s = sid != null ? w.st.settlements[sid] : null;
+  if (!s) return list;
+  if ((s.prices?.grain || 1) >= 1.35 || (s.food != null && s.food < 35)) list.push(DYNAMIC_JOBS[0]);
+  if (s.siege || (s.danger || 0) >= 1.3 || Object.values(w.st.wars || {}).some(Boolean)) list.push(DYNAMIC_JOBS[1]);
+  if ((s.disease || 0) >= 0.08) list.push(DYNAMIC_JOBS[2]);
+  return list;
+}
 function describe(job, place) {
   const count = job.min === job.max ? `${job.min} 人` : `${job.min}–${job.max} 人`;
   const roles = job.needs.map((bg) => D.BACKGROUNDS[bg].name).join('、');
@@ -65,7 +93,7 @@ const commissions = {
     if (!this.S(p) || p.dead) return [];
     const team = this.partyOf(p);
     const dest = this.partyDestination(p.sid);
-    return JOBS.map((job) => {
+    return availableJobsFor(this, p.sid).map((job) => {
       let reason = team?.job ? '队伍已有委托。' : p.leader ? '由队长接取。' : this.partyRequirement(team, job);
       if (job.journey && dest == null) reason = '此地暂无可通行的商路。';
       return {
@@ -164,7 +192,17 @@ const commissions = {
       m._dirty = true;
       this.save(m);
     }
-    this.notifyParty(team, `【${job.title}】委托完成，全队每人领到${D.money(job.pay)}，当地声望 +4。`, 'good');
+    let extra = '';
+    if (job.reliefDisease) {
+      const S = this.w.st.settlements[p.sid];
+      if (S) S.disease = Math.max(0, (S.disease || 0) - job.reliefDisease);
+      for (const seat of team.members) {
+        const m = this.players.get(seat.uid);
+        if (m) m.fatigue = Math.max(0, (m.fatigue || 0) - 8);
+      }
+      extra = '当地疫气稍减，全队疲劳 -8。';
+    }
+    this.notifyParty(team, `【${job.title}】委托完成，全队每人领到${D.money(job.pay)}，当地声望 +4。${extra}`, 'good');
   },
   cmdPartyAbandon(p) {
     const team = this.partyOf(p);
