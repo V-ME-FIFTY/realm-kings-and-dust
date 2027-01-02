@@ -15,6 +15,7 @@ const RELICS = ['镶银的古酒杯', '褪色的王冠残片', '刻着符文的�
 const HELP = `【常用指令】（也可直接点击下方按钮或右侧“指南”面板）
 看 —— 观察四周　　状态 —— 查看角色　　背包 —— 查看物品　　地图 —— 已知地点
 去 <地名> —— 沿路立即前往（也可点击地图）　　走 <东/南/西/北…> —— 移动一格
+传送 [完整地名] —— 花银钱瞬抵已到过之地。所有传送仅限本人，队友不会跟随
 遭遇解除后，输入“继续赶路”走完余程，或“停”放弃路线
 市场 / 买 <货物> <数量> / 卖 <货物> <数量>　　商店 / 装备 <物品> / 卸下 <物品>
 制作 [配方] —— 裁绷带、熬药膏、配解毒散、借铁匠炉铸剑编甲　　使用 <磨刀石/药膏/解毒散>
@@ -33,6 +34,7 @@ const HELP = `【常用指令】（也可直接点击下方按钮或右侧“指
 说 <话> / 喊 <话> / 密 <玩家> <话>　　给 <玩家> <钱|货|物> [数量]
 交易 <玩家> <货或物> [数量] <价钱> —— 对方回“成交”或“拒绝”
 谁 / 邀请组队 <名字> / 接受组队 / 拒绝组队 / 跟随 <名字> / 会合 / 队伍 / 队聊 <内容> / 离队 / 解散队伍
+好友 / 加好友 <名字> / 接受好友 [名字] / 拒绝好友 [名字] / 删好友 <名字> / 传送好友 <名字> —— 互加好友后可免费传送至身边
 团队委托 / 接受团队委托 <编号> / 迎战委托 / 交付团队委托 / 放弃团队委托 —— 职业按出身计算
 结社 [创立|邀请|加入|捐献|拨款|退出] / 社聊 <话> —— 组建佣兵团或商会，共享舆图与作战加成
 参军 [随军|守城] / 军务 / 退伍　　打劫 <玩家>（荒野行凶会被官府通缉） / 赎罪
@@ -120,6 +122,7 @@ class Game {
       estates: {}, citizenship: {}, guild: null, sharp: 0, courageUntil: 0, lastEstateDay: w.day,
       heresy: 0, delve: null, delveCd: {}, sightUntil: 0, furyUntil: 0, blessUntil: 0, ward: 0,
       tmaps: [], sys: null, soul: null, fortuneCd: 0, buffApplied: { combat: 0, trade: 0, speech: 0, survival: 0 },
+      visited: [s.id],
     };
     if (R.repPenalty) for (const fid of Object.keys(w.st.factions)) p.rep.f[fid] = R.repPenalty;
     for (const it of B.items) this.addItem(p, it, true);
@@ -166,10 +169,12 @@ class Game {
       const T = this.w.st.settlements[p.service.sid];
       if (!T || T.owner !== p.service.fid) { p.service = null; rejoin = '你驻守的地方已经易主，守备队早就散了。'; }
     }
+    travel.markVisited(this, p, p.sid);
     this.syncGuildMap(p);
     this.send(uid, { t: 'joined', name: p.name });
     this.sendFog(p, true);
     this.notifyPartyPresence(p, true);
+    this.syncFriendProfile(p);
     this.msg(uid, intro ? 'narr' : 'sys', intro || `欢迎回来，${p.name}。现在是${this.w.timeStr()}。输入“帮助”或点击右侧“指南”查看玩法。`);
     if (rejoin) this.msg(uid, 'sys', rejoin);
     if ((this.w.st.claims[p.uid] || []).length) this.msg(uid, 'good', `你在商栈有 ${(this.w.st.claims[p.uid] || []).length} 笔待领取的款物！（在城镇输入“领取”）`);
@@ -186,6 +191,8 @@ class Game {
     if (p.delve && !p.delve.lock) { try { this.delveExit(p, 'leave'); } catch (e) { console.error('delve leave', e); p.delve = null; } }
     p.travel = null; p.enc = null; p._online = false;
     this.notifyPartyPresence(p, false);
+    this.clearFriendRequests(p);
+    this.syncFriendProfile(p);
     await this.save(p);
     if (this.socks.has(uid)) return; // reconnected while saving
     this.players.delete(uid); this.byName.delete(p.name);
@@ -270,6 +277,7 @@ class Game {
       ? { name: p._guildInvite.name, from: p._guildInvite.from }
       : null;
     const sType = p.sid != null ? w.sGeo(p.sid).type : null;
+    const teleportBlock = travel.teleportBlockReason(this, p);
     const st = {
       name: p.name, bg: D.BACKGROUNDS[p.bg]?.name, race: this.race(p).name, hp: Math.round(p.hp), maxHp: this.maxHp(p), hunger: Math.round(p.hunger), fatigue: Math.round(p.fatigue),
       hungerText: this.hungerText(p.hunger), fatigueText: this.fatigueText(p.fatigue), gold: D.r2(p.gold), goldText: D.money(p.gold), x: p.x, y: p.y, sid: p.sid,
@@ -301,6 +309,10 @@ class Game {
       },
       party: p.leader ? (this.partyOf(p)?.members[0].name || null) : null,
       partyInfo: this.partyInfo(p), partyJobs: this.partyJobs(p),
+      visited: travel.ensureVisited(this, p),
+      portalCosts: travel.portalCostsMap(this, p),
+      teleportBlock,
+      friendsInfo: this.friendsInfo(p, teleportBlock),
       age: this.ageInt(p), gen: p.gen || 1, title: p.title || null, sick: p.sick ? (p.sick.kind === 'poison' ? '中毒' : '染疫') : null, dead: !!p.dead, feud: p.feud || null,
       service: this.serviceSummary(p),
     };
@@ -368,7 +380,7 @@ class Game {
     if (this.load(p) > this.carryCap(p)) h *= 1.8;
     return h * 60;
   }
-  moveTo(p, i, quiet, travelers) {
+  moveTo(p, i, quiet, travelers, { teleport = false } = {}) {
     const w = this.w; const { x, y } = w.xy(i);
     const group = travelers || this.party(p);
     const final = !p.travel || p.travel.i >= p.travel.path.length - 1;
@@ -377,13 +389,15 @@ class Game {
     // Move everyone before checking for encounters. No recursive following,
     // no per-tile snapshots and no independent ambush rolls for the same party.
     for (const m of group) {
-      m.x = x; m.y = y; m.sid = sid; m.stats.tiles++; m._dirty = true;
+      m.x = x; m.y = y; m.sid = sid; m._dirty = true;
+      if (!teleport) m.stats.tiles++;
       this.reveal(m, x, y, (b === 'H' || b === 'M') ? 3 : 2);
     }
     if (sid != null) {
       const s = w.sGeo(sid);
       for (const m of group) {
         if (!final) this.msg(m.uid, 'sys', `你经过${s.name}。`);
+        travel.markVisited(this, m, sid, { notify: final });
         if (s.type === 'ruin') this.msg(m.uid, 'event', `你来到了${s.name}。断壁残垣下，一道石阶通向幽深的地底。（输入“探索”逐层深入，最好先备好火把）`);
         this.checkLetters(m);
         this.syncGuildMap(m);
@@ -619,6 +633,7 @@ class Game {
       if (this.sysHook) this.sysHook(p, 'contract', 1);
       this.msg(p.uid, 'good', `商队平安抵达${w.sName(c.to)}。${c.master}拍着你的肩膀，付给你${D.money(reward)}酬劳。`);
       p.x = c.x; p.y = c.y; p.sid = w.sAt(c.x, c.y);
+      if (p.sid != null) travel.markVisited(this, p, p.sid, { notify: true });
       this.cmdLook(p);
     }
     if (contract) delete w.st.contracts[contract.id];
@@ -644,19 +659,19 @@ class Game {
     if (D.DIRS[text.toLowerCase()] && !verb) { verb = 'move'; arg = text; }
     if (!verb) return this.msg(p.uid, 'err', `听不懂“${text}”。输入“帮助”查看指令。`);
     if (p.dead) {
-      if (['lineage', 'help', 'who', 'shout', 'chronicle', 'gchat'].includes(verb)) { /* allowed */ } else { this.msg(p.uid, 'err', '你已经死了。请为家族选择一位继承人。'); return this.resendDied(p); }
+      if (['lineage', 'help', 'who', 'shout', 'chronicle', 'gchat', 'friends'].includes(verb)) { /* allowed */ } else { this.msg(p.uid, 'err', '你已经死了。请为家族选择一位继承人。'); return this.resendDied(p); }
     }
     if (verb === 'enlist' && this.partyOf(p)) return this.msg(p.uid, 'err', '请先离队，再单独参军。');
-    if (p.service && ['go', 'move', 'work', 'accept', 'explore', 'follow', 'hunt', 'forage', 'tourney', 'rob', 'dig'].includes(verb)) return this.msg(p.uid, 'err', '你正在服役，不能擅离职守。（“退伍”）');
+    if (p.service && ['go', 'move', 'teleport', 'tpFriend', 'work', 'accept', 'explore', 'follow', 'hunt', 'forage', 'tourney', 'rob', 'dig'].includes(verb)) return this.msg(p.uid, 'err', '你正在服役，不能擅离职守。（“退伍”）');
     if (p.delve && p.delve.sid !== p.sid) p.delve = null;
     if (p.delve && !p.enc) {
       if (verb === 'fight') { verb = 'explore'; arg = '战斗'; }
       else if (verb === 'flee') { verb = 'retreat'; }
-      else if (['go', 'move', 'follow', 'work', 'hunt', 'forage', 'rest', 'search', 'tourney', 'rob', 'enlist', 'attack', 'craft', 'buy', 'sell', 'gamble', 'audience', 'buyEstate', 'store', 'withdraw', 'accept', 'deliver', 'dig'].includes(verb)) return this.msg(p.uid, 'err', '你还在遗迹深处！先选择下一步行动，或输入“撤离”带着战利品离开。');
+      else if (['go', 'move', 'teleport', 'tpFriend', 'follow', 'work', 'hunt', 'forage', 'rest', 'search', 'tourney', 'rob', 'enlist', 'attack', 'craft', 'buy', 'sell', 'gamble', 'audience', 'buyEstate', 'store', 'withdraw', 'accept', 'deliver', 'dig'].includes(verb)) return this.msg(p.uid, 'err', '你还在遗迹深处！先选择下一步行动，或输入“撤离”带着战利品离开。');
     }
-    const blockedWhenBusy = ['go', 'move', 'work', 'hunt', 'forage', 'search', 'explore', 'buy', 'sell', 'rest', 'attack', 'deliver', 'accept', 'follow', 'enlist', 'craft', 'tourney', 'rob', 'gamble', 'audience', 'buyEstate', 'store', 'withdraw', 'divine', 'retreat', 'dig'];
+    const blockedWhenBusy = ['go', 'move', 'teleport', 'tpFriend', 'work', 'hunt', 'forage', 'search', 'explore', 'buy', 'sell', 'rest', 'attack', 'deliver', 'accept', 'follow', 'enlist', 'craft', 'tourney', 'rob', 'gamble', 'audience', 'buyEstate', 'store', 'withdraw', 'divine', 'retreat', 'dig'];
     const encounter = this.encounterView(p);
-    if (encounter && !['say', 'shout', 'tell', 'gchat', 'partyChat', 'status', 'inv', 'help', 'who', 'look', 'map', 'party'].includes(verb)) {
+    if (encounter && !['say', 'shout', 'tell', 'gchat', 'partyChat', 'status', 'inv', 'help', 'who', 'look', 'map', 'party', 'friends'].includes(verb)) {
       if (!p.enc) return this.msg(p.uid, 'err', `正在遭遇危险，由队长${encounter.leader}决定如何应对。`);
       if (!['fight', 'flee', 'pay', 'negotiate'].includes(verb)) return this.msg(p.uid, 'err', `你正面临危险！（${p.enc.opts.join(' / ')}）`);
     }
@@ -749,11 +764,16 @@ class Game {
     }
     const route = travel.plan(this, p, arg);
     if (route.error) return this.msg(p.uid, route.x === p.x && route.y === p.y ? 'sys' : 'err', route.error);
-    if (arg === route.dest && !this.knows(p, route.x, route.y)) {
+    if (route.friendName) {
+      this.msg(p.uid, 'sys', `正赶往好友 ${route.friendName} 所在的 ${route.dest}（若想免费直达，可直接输入“传送好友 ${route.friendName}”）。`);
+    } else if (arg === route.dest && !this.knows(p, route.x, route.y)) {
       this.msg(p.uid, 'sys', `你向路人打听了去${route.dest}的路，据说在${this.w.dirName(p.x, p.y, route.x, route.y)}方。`);
       this.reveal(p, route.x, route.y, 1);
     }
     travel.travelNow(this, p, { path: route.path, i: 0, label: route.dest });
+  }
+  cmdTeleport(p, arg = '') {
+    return travel.teleportToSettlement(this, p, arg);
   }
   cmdMove(p, arg) {
     const w = this.w; const d = D.DIRS[arg.toLowerCase()]; if (!d) return this.msg(p.uid, 'err', '往哪个方向？（东/南/西/北/东北/西北/东南/西南）');
@@ -1286,6 +1306,7 @@ Game.VERBS = {
   背包: 'inv', 物品: 'inv', i: 'inv', inv: 'inv',
   地图: 'map', map: 'map', m: 'map',
   去: 'go', 前往: 'go', go: 'go', travel: 'go', 继续赶路: 'go', 继续: 'go', 估程: 'route',
+  传送: 'teleport', 法阵: 'teleport', 传送法阵: 'teleport', tp: 'teleport', teleport: 'teleport',
   走: 'move', move: 'move',
   停: 'stop', 停止: 'stop', stop: 'stop',
   市场: 'market', 行情: 'market', market: 'market',
@@ -1312,6 +1333,12 @@ Game.VERBS = {
   跟随: 'follow', follow: 'follow', 离队: 'leave', leave: 'leave', 队伍: 'party', party: 'party',
   邀请组队: 'partyInvite', 组队: 'partyInvite', 接受组队: 'partyJoin', 拒绝组队: 'partyDecline',
   解散队伍: 'partyDisband', 会合: 'rally', 队聊: 'partyChat',
+  好友: 'friends', 朋友: 'friends', friends: 'friends',
+  加好友: 'addFriend', 添加好友: 'addFriend', 好友申请: 'addFriend', addfriend: 'addFriend',
+  接受好友: 'acceptFriend', 同意好友: 'acceptFriend', acceptfriend: 'acceptFriend',
+  拒绝好友: 'declineFriend', declinefriend: 'declineFriend',
+  删好友: 'removeFriend', 删除好友: 'removeFriend', 解除好友: 'removeFriend', removefriend: 'removeFriend',
+  传送好友: 'tpFriend', 找好友: 'tpFriend', 去好友身边: 'tpFriend', 传好友: 'tpFriend', tpfriend: 'tpFriend',
   团队委托: 'partyJobs', 接受团队委托: 'partyAccept', 放弃团队委托: 'partyAbandon',
   迎战委托: 'partyFight', 巡查田埂: 'partyInspect', 交付团队委托: 'partyDeliver',
   谁: 'who', 在线: 'who', who: 'who',
@@ -1356,6 +1383,7 @@ Game.VERBS = {
 Object.assign(
   Game.prototype,
   require('./party').party,
+  require('./friends').friends,
   require('./military').military,
   require('./lineage').lineage,
   require('./combat').combat,

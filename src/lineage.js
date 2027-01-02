@@ -105,6 +105,7 @@ const L = {
     for (const cid of p.contracts || []) { const c = w.st.contracts[cid]; if (c) c.takers = c.takers.filter((u) => u !== p.uid); }
     p.contracts = []; p.letters = [];
     this.detachParty(p, '阵亡');
+    this.clearFriendRequests?.(p);
     for (const o of this.playersAt(p.x, p.y, p.uid)) this.msg(o.uid, 'bad', `${p.name}倒下了，再也没有起来。`);
     p.dead.epitaph = `${p.title ? p.title + ' ' : ''}${p.name}（${rec.bornYear}—${w.year}），${rec.bg}，享年${age}岁，于${place}${rec.cause}。`;
     this.msg(p.uid, 'danger', `${text}……`);
@@ -142,11 +143,14 @@ const L = {
     const savedEstates = p.estates || {};
     const savedCit = p.citizenship || {};
     const savedGuild = p.guild || null;
+    const savedVisited = Array.isArray(p.visited) ? [...p.visited] : [];
     const n = this.newPlayer(p.uid, name, bg, p.race);
     const hs = est.home != null ? w.st.settlements[est.home] : null;
     if (hs && !hs.siege) { const g = w.sGeo(est.home); n.x = g.x; n.y = g.y; n.sid = est.home; n.home = est.home; this.reveal(n, g.x, g.y, 4); }
     const of = this.fog(p); const nf = this.fog(n);
     for (let i = 0; i < nf.length; i++) nf[i] |= of[i] || 0;
+    // A family home may override the random starting location chosen by newPlayer.
+    n.visited = [...new Set([...savedVisited, n.sid])].sort((a, b) => a - b);
     n.gold += est.gold || 0;
     n.estates = savedEstates;
     n.citizenship = savedCit;
@@ -164,6 +168,7 @@ const L = {
     for (const k of Object.keys(p)) delete p[k];
     Object.assign(p, n);
     this.byName.delete(oldName); this.byName.set(p.name, p.uid);
+    this.syncFriendProfile?.(p);
     const last = p.lineage[p.lineage.length - 1];
     const estatePlaces = Object.keys(p.estates).filter((k) => p.estates[k]?.house || p.estates[k]?.shop || p.estates[k]?.farm).map((k) => w.sName(+k));
     const lines = [`你是${p.name}，${last ? last.name : '先人'}的后人，${R.name}，今年${Math.floor(p.age0)}岁。`];

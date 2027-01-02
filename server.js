@@ -81,7 +81,7 @@ const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 16 * 1024 });
 function send(ws, obj) { if (ws.readyState === 1) ws.send(JSON.stringify(obj)); }
 function relocateForNewWorld(p) {
   const fresh = game.newPlayer(p.uid, p.name, p.bg, p.race);
-  Object.assign(p, { x: fresh.x, y: fresh.y, sid: fresh.sid, home: fresh.home, travel: null, busy: null, enc: null, contracts: [], letters: [], escort: null, leader: null, known: fresh.known });
+  Object.assign(p, { x: fresh.x, y: fresh.y, sid: fresh.sid, home: fresh.home, visited: fresh.visited, travel: null, busy: null, enc: null, contracts: [], letters: [], escort: null, leader: null, known: fresh.known });
   p._fog = fresh._fog; p.worldSeed = world.st.seed; p.bornT = world.st.time; p.service = null;
 }
 

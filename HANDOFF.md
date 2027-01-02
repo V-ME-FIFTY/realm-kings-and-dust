@@ -93,7 +93,8 @@ WS 路径 `/ws`，单帧 `maxPayload = 16 KB`，心跳间隔 25s。原有 `auth`
 | 消息类型 `t` | 方向 | 关键字段 | 说明 |
 | --- | --- | --- | --- |
 | `hello` | S → C | `localAuth: boolean`, `map`, `overview`, `pol` | 连接握手。`localAuth: true`（`store.kind === 'local'`）时前端显示「本地存档」槽位下拉框；生产 `false` 时加载 Firebase Google 登录。 |
-| `route` | S → C | `sx, sy, x, y, dest, path, steps, hunger, fatigue, rations, danger, error?` | 由指令 `估程 <目标>` 触发，前端据此在地图绘制预选路线并展示估程卡（含「立即出发」按钮）。 |
+| `route` | S → C | `sx, sy, x, y, sid, dest, path, steps, hunger, fatigue, rations, danger, visited, teleportCost, canAffordTeleport, teleportBlock, error?` | 由指令 `估程 <目标>` 触发，地图显示步行消耗与已到访地点的传送报价。 |
+| `state.p` | S → C | `visited, portalCosts, teleportBlock, friendsInfo` | 角色保存到访地点 ID，服务端按当前位置算价并在执行时校验。双向好友关系保存在世界的 `friends` 中，申请仅在内存保留 3 分钟。 |
 | `catalog` | S → C | `kind: 'market' \| 'shop'`, `sid`, `rows[]` | 由指令 `市场` / `商店` 触发，前端打开 `#sheet` 交互弹窗，支持一键买 1/买 5/卖 1/全卖/购买装备。 |
 | `battle` | S → C | `kind`, `enemy: {name, power}`, `allies[]`, `power`, `odds`, `tags[]`, `rounds[]`, `win`, `slain`, `score`, `aftermath[]` | 战斗同步结算后向所有参战队员下发完全一致的战报，驱动 `public/battle.js` 3D D20 动画播放与逐轮回看；每轮含 `actor`（主攻手）、`player`/`enemy` 骰点、`margin`/`score` 与 `allies` 血量快照。 |
 | `roll` | S → C | `label`, `nat`, `bonus`, `total`, `dc`, `ok`, `tie?`, `lucky?` | 非战斗 D20 检定（逃跑、谈判、酒馆赌骰等），前端以非阻塞浮条展示，不打断已打开的战斗舞台。 |

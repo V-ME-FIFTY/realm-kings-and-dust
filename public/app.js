@@ -409,6 +409,10 @@ function resetIdentity() {
   S.hIdx = -1;
   $('#cmd').value = '';
   $('#partyChatInput').value = '';
+  $('#friendName').value = '';
+  $('#routeFilter').value = '';
+  showFriends(false);
+  showPortals(false);
   clearTyping();
   $('#log').replaceChildren();
   lastEntryBtn.hidden = true;
@@ -483,6 +487,15 @@ function isMobileLayout() {
 
 function switchTab(tab) {
   if (!tab) return;
+  $('#sideFeedback').hidden = true;
+  if (tab === 'friends') {
+    showFriends(true);
+    tab = 'party';
+  } else if (tab === 'portals') {
+    showPortals(true);
+    tab = 'routes';
+  }
+  if (tab !== S.activeTab) $('#panel').scrollTop = 0;
   if (document.body.classList.contains('map-expanded')) toggleMapExpand(false);
   document.body.dataset.screen = tab;
   if (tab !== 'journey') {
@@ -598,6 +611,7 @@ function handle(m) {
       S.me = m.p;
       const posKey = `${m.p.x},${m.p.y}`;
       if (S.lastPosKey && S.lastPosKey !== posKey) {
+        centerOnMe();
         S.routePreview = null;
         if (Date.now() - S.quickSuggestAt > 600) {
           S.quickSuggest = [];
@@ -613,6 +627,7 @@ function handle(m) {
       renderParty();
       renderJobs();
       renderRoutes();
+      if (S.routePreview) renderRouteCard();
       renderPrompts();
       renderEnc();
       renderQuick();
@@ -646,6 +661,7 @@ function handle(m) {
       break;
     case 'msg':
       clearTyping();
+      if (m.k === 'err' && isMobileLayout() && ['party', 'routes'].includes(document.body.dataset.screen)) sideToast(m.text);
       log(m.k, m.text);
       noteQuickSuggestions(m.k, m.text);
       sfx(m.k, m.text);
@@ -695,6 +711,8 @@ function extractLogActions(k, text) {
   const lines = String(text).split('\n');
   const head = (lines[0] || '').trim();
   if (/^【常用指令】/.test(head)) return actions;
+  if (head.startsWith('【传送法阵】')) return [{ label: '查看法阵与费用', tab: 'portals' }];
+  if (head.startsWith('【好友列表】')) return [{ label: '管理好友', tab: 'friends' }];
 
   if (/^【.+告示板】/.test(head)) {
     let anyTaken = false;
@@ -748,7 +766,9 @@ function extractLogActions(k, text) {
   for (const m of text.matchAll(/输入“([^“”]{1,20})”/g)) {
     const raw = m[1].trim();
     if (!raw) continue;
-    if (raw === '团队委托') {
+    if (/^传送(?:法阵)?(?: |$)/.test(raw)) {
+      pushAct('查看法阵与费用', { tab: 'portals' });
+    } else if (raw === '团队委托') {
       pushAct('查看团队委托', { tab: 'jobs' });
     } else if (/[<>＜＞]|编号|名字|玩家|内容|钱/.test(raw)) {
       const parts = raw.split(/\s+/);
@@ -1029,6 +1049,7 @@ function renderVitals() {
 // ------------------------------------------------------------------ prompt bar, encounter & quick actions
 function routeGoTarget(r) {
   if (!r) return '';
+  if (r.friendName) return `@${r.x},${r.y}`;
   return r.dest && !r.dest.startsWith('(') ? r.dest : `@${r.x},${r.y}`;
 }
 
@@ -1097,9 +1118,9 @@ function renderPrompts() {
   if (S.routePreview && !S.routePreview.error && isMobileLayout() && document.body.dataset.screen === 'journey') {
     const r = S.routePreview;
     cards.push({
-      key: `mroute:${r.dest}:${r.steps}:${r.danger}`,
+      key: `mroute:${r.dest}:${r.steps}:${r.danger}:${portalButton(r.sid)}`,
       html: `<div class="p-card${r.danger ? ' warn' : ''}"><div class="pt"><b>前往 ${esc(r.dest)}</b> · ${r.steps} 里格 · 饥饿 +${r.hunger} · 疲劳 +${r.fatigue} · 口粮 ${r.rations} 份${r.danger ? '（缺粮扣血！）' : ''}</div>` +
-        `<div class="pa"><button class="btn small primary" data-go-route="1">立即出发</button><button class="btn small ghost" data-cancel-route="1">取消</button></div></div>`,
+        `<div class="pa"><button class="btn small primary" data-go-route="1">立即出发</button>${portalButton(r.sid)}<button class="btn small ghost" data-cancel-route="1">取消</button></div></div>`,
     });
   }
 
@@ -1244,6 +1265,7 @@ function renderQuick() {
     }
   }
 
+  if (p.portalCosts && !p.dead && !p.enc && !p.delve) addTab('传送法阵', 'portals');
   const finalBtns = mergeQuickSuggestions(btns, S.quickSuggest, p);
   const key = finalBtns.map((b) => `${b.label}:${b.cmd || ''}:${b.fill || ''}:${b.tab || ''}:${b.cls}:${b.highlighted ? 1 : 0}:${b.temp ? 1 : 0}`).join('|');
   if (el.dataset.key === key) return;
@@ -1529,6 +1551,16 @@ function ensurePartyShell() {
   partyMounted = true;
   const root = $('#tab-party');
   root.innerHTML =
+    `<div class="panel-switch" id="partySwitch" hidden>` +
+      `<button id="showParty" aria-pressed="true">我的队伍</button>` +
+      `<button id="showFriends" aria-pressed="false">好友</button></div>` +
+    `<div id="friendBox" hidden>` +
+      `<div id="friendList"></div>` +
+      `<form id="friendForm" class="route-tools" autocomplete="off">` +
+        `<input id="friendName" aria-label="在线角色名" placeholder="输入在线角色名" maxlength="24" required>` +
+        `<button class="btn small" type="submit">加好友</button></form>` +
+      `<div id="friendCandidates"></div></div>` +
+    `<div id="partyBox">` +
     `<div id="partyInviteBox"></div>` +
     `<div id="partyRosterBox"></div>` +
     `<form id="partyChatForm" autocomplete="off" hidden>` +
@@ -1536,7 +1568,17 @@ function ensurePartyShell() {
       `<button type="submit" class="btn small primary">发送</button>` +
     `</form>` +
     `<div id="partyActiveBox"></div>` +
-    `<div id="partyCandidatesBox"></div>`;
+    `<div id="partyCandidatesBox"></div></div>`;
+  $('#showFriends').addEventListener('click', () => showFriends(true));
+  $('#showParty').addEventListener('click', () => showFriends(false));
+  $('#friendForm').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const input = $('#friendName');
+    const name = input.value.trim();
+    if (!name) return;
+    doCmd('加好友 ' + name);
+    input.value = '';
+  });
   $('#partyChatForm').addEventListener('submit', (e) => {
     e.preventDefault();
     const inp = $('#partyChatInput');
@@ -1554,9 +1596,65 @@ function setIfChanged(el, html) {
   el.innerHTML = html;
 }
 
+function showFriends(open) {
+  $('#friendBox').hidden = !open;
+  $('#partyBox').hidden = open;
+  $('#showFriends').setAttribute('aria-pressed', String(open));
+  $('#showParty').setAttribute('aria-pressed', String(!open));
+  $('#panel').scrollTop = 0;
+  renderParty();
+}
+
+function friendRequestButtons(name) {
+  return `<button class="btn small primary" data-cmd="接受好友 ${esc(name)}">接受好友</button>` +
+    `<button class="btn small ghost" data-cmd="拒绝好友 ${esc(name)}">拒绝</button>`;
+}
+
+function addFriendButton(name, info) {
+  if (!info || info.list.some((f) => f.name === name)) return '';
+  if (info.requests.some((r) => r.from === name)) return friendRequestButtons(name);
+  if (info.pendingSent.includes(name)) return '<button class="btn small" disabled>已申请</button>';
+  return `<button class="btn small" data-cmd="加好友 ${esc(name)}">加好友</button>`;
+}
+
+function renderFriends(info) {
+  $('#partySwitch').hidden = !info;
+  if (!info) {
+    $('#friendBox').hidden = true;
+    $('#partyBox').hidden = false;
+    setIfChanged($('#friendList'), '');
+    setIfChanged($('#friendCandidates'), '');
+    return;
+  }
+  const pending = info.requests.length;
+  const label = pending ? `好友 · ${pending} 条申请` : `好友 · ${info.onlineCount} 在线`;
+  if ($('#showFriends').textContent !== label) $('#showFriends').textContent = label;
+  if ($('#friendBox').hidden) return;
+  let html = info.requests.map((r) =>
+    `<div class="card-item highlight"><div class="card-title">${esc(r.from)} 申请加你为好友</div>` +
+    `<div class="card-acts">${friendRequestButtons(r.from)}</div></div>`).join('');
+  html += `<div class="sec">我的好友（${info.list.length}/${info.limit}）</div>` +
+    `<div class="friend-note">好友可互相查看在线位置，免费传送到对方身边。队友不会随行。</div>`;
+  if (S.me.teleportBlock) html += `<div class="card-reason">${esc(S.me.teleportBlock)}</div>`;
+  for (const f of info.list) {
+    const status = !f.online ? '离线' : f.inDelve ? '遗迹深处' : f.here ? '同地' : '在线';
+    html += `<div class="card-item"><div class="card-head"><span class="card-title">${esc(f.name)}</span>` +
+      `<div class="card-meta"><span class="tag">${esc(f.bg)}</span><span class="tag${f.online ? ' ok' : ''}">${status}</span></div></div>` +
+      (f.online ? `<div class="card-desc">${esc(f.place)}${f.here ? '' : ` · 约 ${f.dist} 里格`}</div>` : '') +
+      `<div class="card-acts">` +
+      (f.canTeleport ? `<button class="btn small primary" data-cmd="传送好友 ${esc(f.name)}">免费传送</button>` : '') +
+      `<button class="btn small ghost" data-cmd="删好友 ${esc(f.name)}">删除好友</button></div></div>`;
+  }
+  setIfChanged($('#friendList'), html + '<div class="sec">添加好友</div>');
+  setIfChanged($('#friendCandidates'), info.onlineOthers.filter((m) => !info.requests.some((r) => r.from === m.name)).map((m) =>
+    `<div class="row"><span>${esc(m.name)} <span class="dim">${esc(m.bg)}${m.here ? ' · 同地' : ''}</span></span>` +
+    addFriendButton(m.name, info) + '</div>').join(''));
+}
+
 function renderParty() {
   ensurePartyShell();
   const p = S.me;
+  renderFriends(p?.friendsInfo);
   const invBox = $('#partyInviteBox');
   const rosBox = $('#partyRosterBox');
   const chatForm = $('#partyChatForm');
@@ -1654,6 +1752,7 @@ function renderParty() {
             ? `<button class="btn small" disabled>已发送邀请</button>`
             : `<button class="btn small primary" data-cmd="邀请组队 ${esc(c.name)}">邀请组队</button>` +
               (!info.leader ? `<button class="btn small" data-cmd="跟随 ${esc(c.name)}">申请加入</button>` : '')) +
+          addFriendButton(c.name, p.friendsInfo) +
         `</div></div>`).join('');
     }
   }
@@ -1745,9 +1844,34 @@ function ensureRoutesShell() {
   const root = $('#tab-routes');
   root.innerHTML =
     `<div id="routeResumeBox"></div>` +
+    `<div class="panel-switch" id="routeSwitch" hidden>` +
+      `<button id="showNearby" aria-pressed="true">已知地点</button>` +
+      `<button id="showPortals" aria-pressed="false">传送法阵</button></div>` +
+    `<div id="portalNote"></div>` +
     `<div class="route-tools"><input id="routeFilter" type="search" placeholder="筛选已知地点（地名或类型）…" aria-label="筛选已知地点"></div>` +
     `<div id="routeListBox"></div>`;
   $('#routeFilter').addEventListener('input', () => renderRoutes(true));
+  $('#showNearby').addEventListener('click', () => showPortals(false));
+  $('#showPortals').addEventListener('click', () => showPortals(true));
+}
+
+function showPortals(open) {
+  $('#showPortals').setAttribute('aria-pressed', String(open));
+  $('#showNearby').setAttribute('aria-pressed', String(!open));
+  $('#routeFilter').value = '';
+  $('#panel').scrollTop = 0;
+  renderRoutes();
+}
+
+function portalButton(sid) {
+  const p = S.me;
+  const cost = p?.portalCosts?.[sid];
+  const place = S.map?.settlements[sid];
+  if (!place || !cost) return '';
+  const reason = p.teleportBlock || (p.gold < cost ? '余额不足' : '');
+  return `<button class="btn small portal-btn" data-cmd="传送 ${esc(place.name)}"` +
+    (reason ? ` disabled title="${esc(reason)}"` : '') +
+    `>传送 · ${fmtMoney(cost)}${reason ? (p.teleportBlock ? '（受限）' : '（不足）') : ''}</button>`;
 }
 
 function renderRoutes(force = false) {
@@ -1768,13 +1892,20 @@ function renderRoutes(force = false) {
   }
   setIfChanged(resumeBox, resumeHtml);
 
+  $('#routeSwitch').hidden = !p?.portalCosts;
+  const portals = p?.portalCosts && $('#showPortals').getAttribute('aria-pressed') === 'true';
+  const visited = new Set(p?.visited);
+  setIfChanged($('#portalNote'), portals
+    ? `<div class="portal-summary"><b>已点亮 ${visited.size} 处</b><span>持有 ${fmtMoney(p.gold)}</span></div>` +
+      `<div class="friend-note">${esc(p.teleportBlock || '首次抵达即可点亮。传送不消耗口粮，队友不会随行。')}</div>`
+    : '');
   const q = ($('#routeFilter')?.value || '').trim().toLowerCase();
   const px = p ? p.x : Math.floor(S.map.W / 2);
   const py = p ? p.y : Math.floor(S.map.H / 2);
   const facMap = new Map((S.overview?.factions || []).map((f) => [f.id, f]));
 
   const rows = S.map.settlements
-    .filter((s) => (!S.inGame || !S.fog || known(s.x, s.y)))
+    .filter((s) => visited.has(s.id) || (!portals && (!S.inGame || !S.fog || known(s.x, s.y))))
     .map((s) => {
       const dist = Math.round(Math.hypot(s.x - px, s.y - py));
       const owner = S.pol ? S.pol.own[s.id] : null;
@@ -1786,13 +1917,14 @@ function renderRoutes(force = false) {
     .sort((a, b) => a.dist - b.dist);
 
   if (!rows.length) {
-    setIfChanged(listBox, '<div class="dim">没有符合条件的已知地点。</div>');
+    setIfChanged(listBox, portals ? '<div class="dim">没有符合条件的已点亮法阵。</div>' : '<div class="dim">没有符合条件的已知地点。</div>');
     return;
   }
 
-  const html = rows.slice(0, 60).map(({ s, dist, dir, fac, tname }) => {
+  const html = (portals ? rows : rows.slice(0, 60)).map(({ s, dist, dir, fac, tname }) => {
     const here = p && p.sid === s.id;
     const flags = [];
+    if (visited.has(s.id) && !portals) flags.push('<span class="tag ok">法阵已亮</span>');
     if (S.pol?.sieges?.includes(s.id)) flags.push('<span class="tag warn">围城</span>');
     if (S.pol?.tourneys?.includes(s.id)) flags.push('<span class="tag title">比武</span>');
     if (S.pol?.fairs?.includes(s.id)) flags.push('<span class="tag ok">大集</span>');
@@ -1804,7 +1936,8 @@ function renderRoutes(force = false) {
         `<div class="route-sub">${here ? '你正位于此地' : `${dir}方 · 直线约 ${dist} 里格`}${fac ? ' · ' + esc(fac.name) : ''}</div>` +
       `</div>` +
       (S.inGame && !here
-        ? `<div class="route-btns"><button class="btn small" data-route="${esc(s.name)}">估程</button><button class="btn small primary" data-cmd="去 ${esc(s.name)}">前往</button></div>`
+        ? `<div class="route-btns"><button class="btn small" data-route="${esc(s.name)}">估程</button>` +
+          (portals ? portalButton(s.id) : `<button class="btn small primary" data-cmd="去 ${esc(s.name)}">前往</button>`) + '</div>'
         : '') +
       `</div>`;
   }).join('');
@@ -1863,6 +1996,7 @@ function renderWorld() {
 
 function renderGuide() {
   $('#guideText').innerHTML = [
+    `<div class="guide-sec"><b>好友与传送法阵</b>在「队伍」里打开<button class="chip" data-tab-jump="friends">好友</button>，申请通过后可免费传到在线好友身边。亲自抵达地点后，打开<button class="chip" data-tab-jump="portals">传送法阵</button>查看回程费用。两种传送都只移动本人，不增加饥饿与疲劳。</div>`,
     `<div class="guide-sec"><b>自行运转的中世纪世界</b>这片大陆的四季农时、物价涨跌、商队往来、饥荒瘟疫与列国战争都昼夜推演。消息靠旅人与商队沿路传播（<span class="chip" data-cmd="打听">打听</span>），点击地图任意地点即可先估程再即时出发。</div>`,
     `<div class="guide-sec"><b>联机组队与团队委托</b>在「队伍」栏可邀请在线冒险者或申请加入队伍，同地自动跟随并肩作战，支持队内频道聊天。在城镇「委托」栏可接取限定人数与职业出身的团队委托，完成全队每人领赏！</div>`,
     `<div class="guide-sec"><b>货币、市场与手艺</b>1 金 = 100 银，1 银 = 100 铜。点击<span class="chip" data-cmd="市场">市场</span>与<span class="chip" data-cmd="商店">店铺</span>可打开可视化交易面板一键买卖。收集铁矿、毛皮、草药可随时<span class="chip" data-cmd="制作">制作</span>药膏、斗篷或借铁匠炉精锻兵甲。</div>`,
@@ -1917,7 +2051,7 @@ function updateTabBadges() {
     return;
   }
   const pi = p.partyInfo;
-  if (pi?.invite) setTabBadge($('#tabBtnParty'), '!', true);
+  if (pi?.invite || p.friendsInfo?.requests.length) setTabBadge($('#tabBtnParty'), '!', true);
   else if (pi?.members?.length) setTabBadge($('#tabBtnParty'), String(pi.members.length), false);
   else setTabBadge($('#tabBtnParty'), '');
 
@@ -1944,19 +2078,21 @@ function renderRouteCard() {
   const r = S.routePreview;
   if (!r) {
     card.classList.add('hidden');
-    card.innerHTML = '';
+    setIfChanged(card, '');
     return;
   }
   card.classList.remove('hidden');
   if (r.error) {
-    card.innerHTML = `<div class="rc-head"><span class="rc-err">${esc(r.error)}</span><button class="btn small ghost" data-cancel-route="1">关闭</button></div>`;
+    setIfChanged(card, `<div class="rc-head"><span class="rc-err">${esc(r.error)}</span>${portalButton(r.sid)}<button class="btn small ghost" data-cancel-route="1">关闭</button></div>`);
     return;
   }
-  card.innerHTML =
+  setIfChanged(card,
     `<div class="rc-head"><span class="rc-dest">前往 · ${esc(r.dest)}</span><span class="rc-dist">距离 ${r.steps} 里格</span></div>` +
-    `<div class="rc-stats"><span>预计饥饿 <b>+${r.hunger}</b></span><span>预计疲劳 <b>+${r.fatigue}</b></span><span>口粮消耗 <b>${r.rations} 份</b></span></div>` +
+    `<div class="rc-stats"><span>预计饥饿 <b>+${r.hunger}</b></span><span>预计疲劳 <b>+${r.fatigue}</b></span><span>口粮消耗 <b>${r.rations} 份</b>（携带 ${r.haveRations} 份）</span></div>` +
+    `<div class="route-sub">道路 ${r.roadSteps} 格 · 野外 ${r.wildSteps} 格${r.mount ? ' · ' + esc(r.mount) : ''}${r.overweight ? ' · 超重' : ''}${r.exhausted ? ' · 疲惫' : ''}${r.partyCount > 1 ? ` · ${r.partyCount} 人同行，传送仅限本人` : ''}</div>` +
     (r.danger ? `<div class="rc-danger">警告：随身口粮不足，途中将因饥饿损失生命！</div>` : '') +
-    `<div class="rc-acts"><button class="btn small primary" data-go-route="1">立即出发</button><button class="btn small ghost" data-cancel-route="1">取消</button></div>`;
+    (r.sid != null && !r.visited ? '<div class="route-sub">首次抵达后可点亮传送法阵</div>' : '') +
+    `<div class="rc-acts"><button class="btn small primary" data-go-route="1">立即出发</button>${portalButton(r.sid)}<button class="btn small ghost" data-cancel-route="1">取消</button></div>`);
 }
 
 // ------------------------------------------------------------------ global click delegation
@@ -2002,7 +2138,13 @@ document.addEventListener('click', (e) => {
   const c = e.target.closest('[data-cmd]');
   if (c) {
     if (c.disabled) return;
+    if (c.dataset.cmd.startsWith('删好友 ') && !window.confirm(`确定与 ${c.dataset.cmd.slice(4)} 解除好友关系？双方将无法再互相传送。`)) return;
     doCmd(c.dataset.cmd);
+    if (/^传送(好友)? /.test(c.dataset.cmd)) {
+      if (document.body.classList.contains('map-expanded')) toggleMapExpand(false);
+      if (isMobileLayout()) switchTab('journey');
+      return;
+    }
     if (c.closest('#panel')) sideToast('已执行：' + c.dataset.cmd);
     return;
   }
@@ -2509,6 +2651,8 @@ function tip(e) {
       const s = S.map.settlements[sid];
       const f = S.pol && S.overview ? (S.overview.factions.find((q) => q.id === S.pol.own[sid]) || {}).name : '';
       const flags = [];
+      const fee = S.me?.portalCosts?.[sid];
+      if (fee != null) flags.push(`<span style="color:var(--green)">${fee ? '传送 · ' + fmtMoney(fee) : '法阵已亮'}</span>`);
       if (S.pol?.sieges?.includes(sid)) flags.push('<span style="color:var(--red)">[围城]</span>');
       if (S.pol?.tourneys?.includes(sid)) flags.push('<span style="color:var(--gold2)">[比武]</span>');
       if (S.pol?.fairs?.includes(sid)) flags.push('<span style="color:var(--green)">[大集]</span>');

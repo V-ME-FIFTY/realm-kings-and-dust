@@ -51,6 +51,25 @@ test('旅店老板对话：高亮已有的“打听”“酒馆骰戏”，并�
   assert.equal(merged.find((b) => b.label === '店铺').highlighted, false);
 });
 
+test('法阵提示打开实时报价，好友到达或请求失效后不再推荐过期操作', async () => {
+  const { extractQuickSuggestions, mergeQuickSuggestions } = await loadMod();
+  const portal = { label: '传送法阵', tab: 'portals' };
+  const paid = extractQuickSuggestions('good', '已点亮法阵，日后可“传送 枫井村”。');
+  const highlighted = mergeQuickSuggestions([portal], paid);
+  assert.equal(highlighted.length, 1);
+  assert.equal(highlighted[0].highlighted, true);
+  assert.equal(highlighted[0].cmd, undefined);
+  const request = extractQuickSuggestions('event', '输入“接受好友 暮星”或“拒绝好友 暮星”。');
+  const jump = extractQuickSuggestions('good', '免费“传送好友 暮星”。');
+  const state = { friendsInfo: { requests: [{ from: '暮星' }], list: [] } };
+  assert.deepEqual(mergeQuickSuggestions([], request, state).map(b => b.cmd), ['接受好友 暮星', '拒绝好友 暮星']);
+  state.friendsInfo.requests = [];
+  state.friendsInfo.list.push({ name: '暮星', canTeleport: true });
+  assert.deepEqual(mergeQuickSuggestions([], [...request, ...jump], state).map(b => b.cmd), ['传送好友 暮星']);
+  state.friendsInfo.list[0].canTeleport = false;
+  assert.deepEqual(mergeQuickSuggestions([], jump, state), []);
+});
+
 test('各类 NPC 对话都能准确匹配常用项或临时添加非常用项', async () => {
   const { extractQuickSuggestions, mergeQuickSuggestions } = await loadMod();
 

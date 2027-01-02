@@ -781,8 +781,8 @@ async function main() {
     // ======================================================================
     let placeA = '';
     let placeB = '';
+    const originA = (await pageA.locator('#place').textContent())?.trim() || '';
     try {
-      const originA = (await pageA.locator('#place').textContent())?.trim() || '';
       placeB = (await pageB.locator('#place').textContent())?.trim() || '';
 
       await pageA.click('#mNear');
@@ -816,6 +816,7 @@ async function main() {
         previewText.includes('立即出发'),
         `估程预览卡内容不完整: ${previewText}`
       );
+      check(!await pageA.locator('#routeCard [data-cmd^="传送 "]:enabled').count(), '首次前往的地点不应允许法阵传送');
 
       const t0 = Date.now();
       await pageA.locator('#routeCard button[data-go-route]').click();
@@ -835,6 +836,70 @@ async function main() {
       );
     } catch (e) {
       record('3.travel-preview', '附近地点估程预览与即时赶路抵达', false, e.message);
+    }
+
+    // Both characters start with 20 silver. Have A pay for the short trip back
+    // to A's origin, since B's random starting town may be very far away.
+    try {
+      const wallet = async page => parseMoneyToCopper(await page.locator('#vitals').textContent());
+      const waitAt = (page, dest) => page.waitForFunction(
+        name => document.querySelector('#place')?.textContent?.trim() === name, dest, { timeout: 6000 }
+      );
+      check(placeA && placeA !== placeB && placeA !== originA, '需要两名异地玩家，且甲刚离开出生地');
+      for (const page of [pageA, pageB]) {
+        await page.click('#tabBtnParty');
+        await page.click('#showFriends', { timeout: 5000 });
+      }
+      await pageA.click(`#friendBox [data-cmd="加好友 ${nameB}"]`, { timeout: 6000 });
+      const accept = pageB.locator(`#friendBox [data-cmd="接受好友 ${nameA}"]`);
+      await accept.waitFor({ timeout: 5000 });
+      await checkFits(pageB, '#friendBox');
+      await snap(pageB, '02-mobile-friend-request.png');
+      await accept.click();
+      await pageA.waitForSelector(`#friendBox [data-cmd="传送好友 ${nameB}"]:enabled`, { timeout: 5000 });
+      await snap(pageA, '02-desktop-friends.png');
+      await pageA.click('#showParty');
+      const beforeA = await wallet(pageA);
+      const beforeB = await wallet(pageB);
+      await pageB.click(`#friendBox [data-cmd="传送好友 ${nameA}"]`, { timeout: 5000 });
+      await waitAt(pageB, placeA);
+      await pageB.waitForSelector('body[data-screen="journey"] #vitals', { timeout: 5000 });
+      await pageA.locator(`#quick [data-cmd="传送好友 ${nameB}"]`).waitFor({ state: 'detached', timeout: 5000 });
+      check(await wallet(pageB) === beforeB && await wallet(pageA) === beforeA, '好友传送改变了玩家余额');
+
+      await pageB.click('#tabs button[data-tab="routes"]');
+      await pageB.click('#showPortals', { timeout: 5000 });
+      await pageB.waitForSelector(`#routeListBox [data-cmd="传送 ${placeB}"]`, { timeout: 5000 });
+      await checkFits(pageB, '#routeListBox');
+      await snap(pageB, '02-mobile-portals.png');
+      await pageA.click('#mNear');
+      await pageA.click('#showPortals', { timeout: 5000 });
+      const portal = pageA.locator(`#routeListBox [data-cmd="传送 ${originA}"]`);
+      await portal.waitFor({ timeout: 5000 });
+      const fee = parseMoneyToCopper(await portal.innerText());
+      check(fee > 0 && fee <= beforeA, `法阵标价无效或超出预算：${fee} 铜，余额 ${beforeA} 铜`);
+      await checkFits(pageA, '#routeListBox');
+      await snap(pageA, '02-desktop-portals.png');
+      await pageA.locator(`#routeListBox [data-route="${originA}"]`).click();
+      const quoted = pageA.locator(`#routeCard [data-cmd="传送 ${originA}"]`);
+      await quoted.waitFor({ timeout: 5000 });
+      check(parseMoneyToCopper(await quoted.innerText()) === fee, '估程与法阵列表的价格不同');
+      await pageA.click('#routeCard [data-cancel-route]');
+      await portal.click({ timeout: 5000 });
+      await waitAt(pageA, originA);
+      check(beforeA - await wallet(pageA) === fee, '法阵实际扣款与按钮标价不符');
+      check(await wallet(pageB) === beforeB && (await pageB.locator('#place').textContent()).trim() === placeA, '法阵传送影响了好友');
+      await pageA.waitForSelector(`#routeListBox [data-cmd="传送 ${placeA}"]`, { timeout: 5000 });
+      record('3.friends-portals', '双端好友申请、免费传送与按标价付费返回', true,
+        `乙免费抵达${placeA}，甲支付 ${fee / 100} 银返回${originA}`);
+    } catch (e) {
+      record('3.friends-portals', '双端好友申请、免费传送与按标价付费返回', false, e.message);
+    } finally {
+      for (const page of [pageA, pageB]) {
+        await page.click('#tabBtnParty');
+        if (await page.locator('#friendBox').isVisible()) await page.click('#showParty');
+      }
+      await pageB.click('#tabs button[data-tab="journey"]');
     }
 
     // ======================================================================

@@ -20,6 +20,9 @@ class World {
     this.geo = geo;
     this.st = state;
     for (const k of ['notes', 'guilds', 'claims', 'fiefs', 'bounties', 'slain', 'parties']) if (!state[k]) state[k] = {};
+    // Both levels are keyed by account IDs, including when loaded from JSON.
+    state.friends = Object.assign(Object.create(null), state.friends);
+    for (const uid of Object.keys(state.friends)) state.friends[uid] = Object.assign(Object.create(null), state.friends[uid]);
     if (!Array.isArray(state.ballads)) state.ballads = [];
     this.hooks = { local: () => {}, chronicle: () => {}, rumor: () => {} };
     this.edgeTiles = geo.edges.map((e) => new Set(e.path));

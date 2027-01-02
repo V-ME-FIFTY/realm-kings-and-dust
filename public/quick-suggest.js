@@ -14,6 +14,7 @@ const VERB_DEFS = {
   map: { cmd: '地图', label: '地图', aliases: ['地图', 'map'] },
   continueTravel: { cmd: '继续赶路', label: '继续赶路', aliases: ['继续赶路'] },
   go: { cmd: '去', label: '去…', fillOnly: true, aliases: ['去', '前往', 'go', 'travel'] },
+  teleport: { cmd: '传送', label: '传送法阵', tab: 'portals', aliases: ['传送', '法阵', '传送法阵', 'tp', 'teleport'] },
   stop: { cmd: '停', label: '停下', aliases: ['停', '停止', 'stop'] },
   market: { cmd: '市场', label: '市场', aliases: ['市场', '行情', 'market'] },
   buy: { cmd: '买', label: '买…', fillOnly: true, aliases: ['买', 'buy'] },
@@ -52,6 +53,12 @@ const VERB_DEFS = {
   partyDisband: { cmd: '解散队伍', label: '解散队伍', aliases: ['解散队伍'] },
   rally: { cmd: '会合', label: '会合', aliases: ['会合'] },
   partyChat: { cmd: '队聊', label: '队聊…', fillOnly: true, aliases: ['队聊'] },
+  friends: { cmd: '好友', label: '好友', tab: 'friends', aliases: ['好友', '朋友', 'friends'] },
+  addFriend: { cmd: '加好友', label: '加好友…', fillOnly: true, aliases: ['加好友', '添加好友', '好友申请', 'addfriend'] },
+  acceptFriend: { cmd: '接受好友', label: '接受好友', aliases: ['接受好友', '同意好友', 'acceptfriend'] },
+  declineFriend: { cmd: '拒绝好友', label: '拒绝好友', aliases: ['拒绝好友', 'declinefriend'] },
+  removeFriend: { cmd: '删好友', label: '删好友…', fillOnly: true, aliases: ['删好友', '删除好友', '解除好友', 'removefriend'] },
+  tpFriend: { cmd: '传送好友', label: '传送好友', aliases: ['传送好友', '找好友', '去好友身边', '传好友', 'tpfriend'] },
   partyJobs: { cmd: '团队委托', label: '团队委托', tab: 'jobs', aliases: ['团队委托'] },
   partyAccept: { cmd: '接受团队委托', label: '接受团队委托…', fillOnly: true, aliases: ['接受团队委托'] },
   partyAbandon: { cmd: '放弃团队委托', label: '放弃团队委托', aliases: ['放弃团队委托'] },
@@ -128,6 +135,9 @@ function parseCommandSpec(raw, { fromUsage = false } = {}) {
   const verbId = resolveVerbId(parts[0]);
   if (!verbId) return null;
   const def = VERB_DEFS[verbId];
+  // Always open current quotes before offering a paid trip, even if the
+  // message named a destination. The player may have moved since then.
+  if (verbId === 'teleport') return { verbId, label: def.label, tab: def.tab, specific: false };
 
   // Check if any argument token is a placeholder like <赌注> / 名字 / 编号 / [数量]
   const placeholderIdx = parts.findIndex((tok, i) => i > 0 && PLACEHOLDER_TOKEN_RE.test(tok));
@@ -192,6 +202,8 @@ export function extractQuickSuggestions(k, text) {
   const lines = str.split('\n');
   const head = (lines[0] || '').trim();
   if (EXCLUDED_HEAD_RE.test(head)) return [];
+  if (head.startsWith('【传送法阵】')) return [parseCommandSpec('传送')];
+  if (head.startsWith('【好友列表】')) return [parseCommandSpec('好友')];
 
   const out = [];
   const seen = new Set();
@@ -267,6 +279,12 @@ export function mergeQuickSuggestions(baseBtns, suggestions, playerState = null,
   const tempSeen = new Set();
 
   for (const sug of suggestions) {
+    const info = playerState?.friendsInfo;
+    if (info && sug.specific && sug.cmd) {
+      const name = sug.cmd.split(/\s+/).slice(1).join(' ');
+      if (sug.verbId === 'tpFriend' && !info.list.some((f) => f.name === name && f.canTeleport)) continue;
+      if (['acceptFriend', 'declineFriend'].includes(sug.verbId) && !info.requests.some((r) => r.from === name)) continue;
+    }
     // Match against existing common buttons first
     const matched = btns.find((b) => {
       if (sug.specific) {
