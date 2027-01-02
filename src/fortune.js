@@ -10,9 +10,26 @@ const pick = (a) => a[Math.floor(Math.random() * a.length)];
 
 const SKILL_NAMES = { combat: '武艺', trade: '商贸', speech: '口才', survival: '野外' };
 const TMAP_NAMES = ['', '残破羊皮宝图', '古旧铜管宝图', '王室秘传宝图'];
-const TIER4_GEAR = ['kingsblade', 'sunmace', 'mithrilmail', 'runeshield', 'crowcloak'];
-const T23_GEAR = ['flail', 'longsword', 'warhammer', 'halberd', 'greatsword', 'longbow', 'crossbow', 'brigandine', 'mail', 'kite', 'furcloak'];
-const TMAP_RELICS = ['锈蚀的镀金怀表', '异朝铜质印玺', '琥珀封存的古虫', '嵌玉短剑鞘', '褪色的金丝织锦', '刻满星辰的铜盘'];
+const TIER4_GEAR = Object.keys(D.ITEMS).filter((k) => D.ITEMS[k].tier === 4 && D.ITEMS[k].slot && D.ITEMS[k].slot !== 'relic');
+const T23_GEAR = Object.keys(D.ITEMS).filter((k) => (D.ITEMS[k].tier === 2 || D.ITEMS[k].tier === 3) && D.ITEMS[k].slot && D.ITEMS[k].slot !== 'mount' && D.ITEMS[k].slot !== 'relic');
+const TMAP_RELICS = ['锈蚀的镀金怀表', '异朝铜质印玺', '琥珀封存的古虫', '嵌玉短剑鞘', '褪色的金丝织锦', '刻满星辰的铜盘', '残缺的玻璃圣杯', '镀金马具扣', '刻纹陶瓮', '断裂的玉石印章', '旧王朝税牌', '镶珠骨匣'];
+const DIG_GUARDS = {
+  1: [
+    { name: '盘踞的野狗群', beast: true, str: 6 },
+    { name: '守宝野猪群', beast: true, str: 8 },
+    { name: '掘宝流民', beast: false, str: 9 },
+  ],
+  2: [
+    { name: '暗中尾随的盗墓贼', beast: false, str: 10 },
+    { name: '护宝山贼头目', beast: false, str: 14 },
+    { name: '藏宝地穴巨蛛', beast: true, big: true, poison: 0.3, str: 15 },
+  ],
+  3: [
+    { name: '镇墓古骸', undead: true, str: 15 },
+    { name: '守宝亡骑', undead: true, big: true, str: 22 },
+    { name: '宝藏焦土巨兽', beast: true, big: true, str: 24 },
+  ],
+};
 const FORTUNE_CD_DAYS = 4;
 const SYS_DEADLINE_DAYS = 6;
 const SOUL_DURATION_DAYS = 25;
@@ -125,6 +142,8 @@ const F = {
     const r = p.equip && p.equip.relic ? D.ITEMS[p.equip.relic] : null;
     if (r && r.rollBonus) { b += r.rollBonus; tags.push(`${r.name}+${r.rollBonus}`); }
     if (r && r.undeadBane && M && M.undead) { b += r.undeadBane; tags.push(`${r.name}克亡灵+${r.undeadBane}`); }
+    if (r && r.beastBane && M && M.beast) { b += r.beastBane; tags.push(`${r.name}克野兽+${r.beastBane}`); }
+    if (r && r.bigBane && M && M.big) { b += r.bigBane; tags.push(`${r.name}克巨怪+${r.bigBane}`); }
     const s = p.soul && SOULS[p.soul.key];
     if (s && s.rollBonus) { b += s.rollBonus; tags.push(`${s.short}+${s.rollBonus}`); }
     if (s && s.undeadBane && M && M.undead) { b += s.undeadBane; tags.push(`${s.short}克亡灵+${s.undeadBane}`); }
@@ -138,8 +157,10 @@ const F = {
   },
 
   fortuneSneak(p) {
+    const c = p.equip && p.equip.cloak ? D.ITEMS[p.equip.cloak] : null;
+    const r = p.equip && p.equip.relic ? D.ITEMS[p.equip.relic] : null;
     const s = p.soul && SOULS[p.soul.key];
-    return (s && s.sneakMul) || 1;
+    return ((c && c.sneakMul) || 1) * ((r && r.sneakMul) || 1) * ((s && s.sneakMul) || 1);
   },
 
   fortuneRegen(p) {
@@ -299,12 +320,8 @@ const F = {
     list.splice(idx, 1);
     const guardChance = 0.22 + tm.tier * 0.08;
     if (Math.random() < guardChance) {
-      const def = tm.tier === 1
-        ? { name: '盘踞的野狗群', beast: true, str: 6 }
-        : tm.tier === 2
-          ? { name: '暗中尾随的盗墓贼', beast: false, str: 10 }
-          : { name: '镇墓古骸', undead: true, str: 15 };
-      const foe = { id: 'tmp', kind: 'dig', name: def.name, beast: !!def.beast, undead: !!def.undead, str: def.str, hp: def.str, tmp: true, x: p.x, y: p.y };
+      const def = pick(DIG_GUARDS[tm.tier] || DIG_GUARDS[1]);
+      const foe = { id: 'tmp', kind: 'dig', name: def.name, beast: !!def.beast, big: !!def.big, undead: !!def.undead, poison: def.poison || 0, str: def.str, hp: def.str, tmp: true, x: p.x, y: p.y };
       this.msg(p.uid, 'danger', `铁锹刚撬开腐木箱盖，阴影里便扑出了${def.name}！`);
       const res = this.fight(p, 'monster', foe, 1);
       setTimeout(() => {
@@ -659,4 +676,4 @@ const F = {
   },
 };
 
-module.exports = { fortune: F, SOULS };
+module.exports = { fortune: F, SOULS, DIG_GUARDS, TIER4_GEAR, T23_GEAR };

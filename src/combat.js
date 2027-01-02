@@ -27,7 +27,7 @@ const C = {
     for (const uid of recipients) this.send(uid, { t: 'roll', label, nat: d.nat, bonus, total, dc, ok, lucky: d.lucky });
     return { ok, nat: d.nat, total, line: `🎲 ${label}：${d.nat}${this.fmtMod(bonus)}=${total}　对　难度${dc} —— ${verdict}${d.lucky ? '（半身人的好运：重掷了1点）' : ''}` };
   },
-  monsterDef(ref) { return D.MONSTERS[ref.kind] || { name: ref.name, dmg: ref.dmg || 1, flee: ref.flee || 0, beast: !!ref.beast, undead: !!ref.undead, loot: null, rep: 2 }; },
+  monsterDef(ref) { return D.MONSTERS[ref.kind] || { name: ref.name, dmg: ref.dmg || 1, flee: ref.flee || 0, beast: !!ref.beast, big: !!ref.big, undead: !!ref.undead, poison: ref.poison || 0, loot: null, rep: 2 }; },
 
   encounterView(p) {
     const leader = p.enc ? p : this.players.get(p.leader);
@@ -72,7 +72,15 @@ const C = {
     }
     if (choice === '逃跑') {
       const M = e.kind === 'monster' ? this.monsterDef(ref) : null;
-      const bonus = p.skills.survival + (p.equip.mount ? 5 : 0) + (this.race(p).flee || 0) + (p.equip.cloak ? D.ITEMS[p.equip.cloak]?.fleeBonus || 0 : 0) + (this.fortuneFlee ? this.fortuneFlee(p) : 0) - (party.length - 1);
+      const armorFlee = p.equip.armor ? (D.ITEMS[p.equip.armor]?.fleeBonus || 0) : 0;
+      const cloakFlee = p.equip.cloak ? (D.ITEMS[p.equip.cloak]?.fleeBonus || 0) : 0;
+      let smokeBonus = 0;
+      if (p.smoke > 0) {
+        smokeBonus = 5;
+        p.smoke = 0;
+        for (const u of uids) this.msg(u, 'sys', `${p.name}猛地掷出浓烟丸，滚滚烟雾遮蔽了追兵的视线！（本次逃跑+5）`);
+      }
+      const bonus = p.skills.survival + (p.equip.mount ? 5 : 0) + (this.race(p).flee || 0) + armorFlee + cloakFlee + (this.fortuneFlee ? this.fortuneFlee(p) : 0) + smokeBonus - (party.length - 1);
       const dc = 10 + (M ? (M.flee || 0) : Math.round(ref.men / 5));
       const c = this.check(p, bonus, dc, '逃跑检定', uids);
       this.gainXp(p, 'survival', 2);
@@ -103,11 +111,18 @@ const C = {
     else if (M && banes.includes('undead') && M.undead) { bonus += 2; tags.push(`${wep.name}克制亡灵+2`); }
     if (!M && banes.includes('men')) { bonus += 2; tags.push(`${wep.name}克制强盗+2`); }
     if (R.bow && wep.bowType) { bonus += R.bow; tags.push(`精灵弓术+${R.bow}`); }
+    const helm = m.equip.helmet ? D.ITEMS[m.equip.helmet] : null;
+    if (helm && helm.rollBonus) { bonus += helm.rollBonus; tags.push(`${helm.name}+${helm.rollBonus}`); }
+    const sh = m.equip.shield ? D.ITEMS[m.equip.shield] : null;
+    if (sh && sh.undeadBane && M && M.undead) { bonus += sh.undeadBane; tags.push(`${sh.name}克亡灵+${sh.undeadBane}`); }
     if (this.fortuneTags) bonus += this.fortuneTags(m, M, tags);
     if (m.sharp > 0) { bonus += m.sharp; tags.push(`锋刃+${m.sharp}`); m.sharp = 0; }
     if (m.courageUntil > w.st.time) { bonus += 1; tags.push('酒胆+1'); }
     if (m.furyUntil > w.st.time) { bonus += 2; tags.push('铁血+2'); }
     if (m.blessUntil > w.st.time) { bonus += 1; tags.push('祝福+1'); }
+    if (m.silverOilUntil > w.st.time && M && M.undead) { bonus += 3; tags.push('银油克亡灵+3'); }
+    if (m.poisonOilUntil > w.st.time && ((M && M.beast) || !M)) { bonus += 2; tags.push('毒膏+2'); }
+    if (m.holyUntil > w.st.time && M && M.undead) { bonus += 2; tags.push('圣水克亡灵+2'); }
     if (party.length > 1 && m.guild && party.some((o) => o !== m && o.guild === m.guild)) { bonus += 1; tags.push('结社协同+1'); }
     const rb0 = wep.ranged ? (wep.rangedBonus || 3) : 0;
     if (rb0) tags.push(`首回合远程+${rb0}`);
@@ -189,9 +204,12 @@ const C = {
         d = Math.max(0, Math.round(d));
         m.hp -= d;
         dmgMap.set(m.uid, d);
-        if (M && M.poison && margin < 0 && !m.sick && !m.dead && m.hp > 0 && Math.random() < M.poison) {
-          m.sick = { until: w.st.time + irand(2, 3) * D.MIN_PER_DAY, kind: 'poison' };
-          poisoned.push(m.name);
+        if (M && M.poison && margin < 0 && !m.sick && !m.dead && m.hp > 0) {
+          const ap = this.antiPoison ? this.antiPoison(m) : 0;
+          if (Math.random() < M.poison * (1 - ap)) {
+            m.sick = { until: w.st.time + irand(2, 3) * D.MIN_PER_DAY, kind: 'poison' };
+            poisoned.push(m.name);
+          }
         }
       }
 
@@ -323,6 +341,14 @@ const C = {
     if (L.meat) { const n = irand(L.meat[0], L.meat[1]); if (n) { p.goods.meat = (p.goods.meat || 0) + n; out.push(`割下了${n}份肉`); } }
     if (L.relic) { const v = irand(L.relic.value[0], L.relic.value[1]); p.relics.push({ name: L.relic.name, value: v }); out.push(`取下了${L.relic.name}（商人应该会出价${D.money(v)}左右）`); }
     if (L.coins) { const v = irand(L.coins[0], L.coins[1]); p.gold += v; out.push(`在它的巢穴里翻出了${D.money(v)}的散碎钱币`); }
+    if (L.itemDrop && Array.isArray(L.itemDrop.pool) && L.itemDrop.pool.length && Math.random() < L.itemDrop.chance) {
+      const valid = L.itemDrop.pool.filter((k) => D.ITEMS[k]);
+      if (valid.length) {
+        const k = pick(valid);
+        p.items.push(k);
+        out.push(`拾得了【${D.ITEMS[k].name}】`);
+      }
+    }
     return out.join('，');
   },
 };

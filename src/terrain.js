@@ -356,10 +356,17 @@ const T = {
       if (rngT.chance(0.04)) S.disease = Math.max(S.disease || 0, 0.22);
     }
 
-    // Periodic ghoul spawn near source ruin
-    if (Object.keys(this.st.monsters || {}).length < 24) {
+    // Periodic blight monster spawns near source ruin
+    if (Object.keys(this.st.monsters || {}).length < 38) {
       const localGhouls = Object.values(this.st.monsters).filter((m) => m.kind === 'ghoul' && m.lair === arc.src).length;
       if (localGhouls < 2 && rngT.chance(0.18)) this.spawnMonster('ghoul', arc.src);
+      if (arc.stage >= 2 && rngT.chance(0.12)) {
+        const localStage2 = Object.values(this.st.monsters).filter((m) => ['ashhound', 'bonefoot', 'plaguerats'].includes(m.kind) && m.lair === arc.src).length;
+        if (localStage2 < 2) this.spawnMonster(rngT.pick(['ashhound', 'bonefoot', 'plaguerats']), arc.src);
+      }
+      if (arc.stage >= 3 && !Object.values(this.st.monsters).some((m) => m.kind === 'blightlord') && rngT.chance(0.14)) {
+        this.spawnMonster('blightlord', arc.src);
+      }
     }
 
     // Stage milestones
