@@ -365,12 +365,17 @@ button {
 
 #scene .scenery {
   position: absolute;
-  inset: 0;
+  /* Each third of the sprite is a panorama. Crop vertically without flattening the artwork. */
+  inset: 50% 0 auto;
+  width: 100%;
+  aspect-ratio: 3;
+  min-height: 100%;
+  transform: translateY(-50%);
   background-image: url('art/places.webp');
   background-repeat: no-repeat;
   background-size: 100% 300%;
   background-position: center 0%;
-  opacity: 0.42;
+  opacity: 0.94;
   transition: opacity 0.3s var(--ease);
   pointer-events: none;
 }
@@ -383,7 +388,8 @@ button {
   content: '';
   position: absolute;
   inset: 0;
-  background: linear-gradient(90deg, rgba(16, 27, 29, 0.92) 0%, rgba(16, 27, 29, 0.72) 55%, rgba(16, 27, 29, 0.86) 100%);
+  background: linear-gradient(90deg, var(--bg-deep), rgba(11, 20, 22, 0.83) 24%, rgba(11, 20, 22, 0.06) 64%, rgba(11, 20, 22, 0.52)),
+    linear-gradient(transparent 48%, rgba(11, 20, 22, 0.46));
   pointer-events: none;
 }
 
@@ -1602,19 +1608,22 @@ body.map-expanded #mapWrap {
 }
 
 #landing {
+  justify-content: safe center;
   background:
-    linear-gradient(180deg, rgba(16, 27, 29, 0.58) 0%, rgba(16, 27, 29, 0.78) 56%, rgba(11, 20, 22, 0.94) 100%),
-    radial-gradient(circle at 50% 34%, rgba(16, 27, 29, 0.18), rgba(11, 20, 22, 0.84) 76%),
+    linear-gradient(180deg, rgba(16, 27, 29, 0.22), rgba(16, 27, 29, 0.1) 42%, rgba(11, 20, 22, 0.82)),
+    radial-gradient(ellipse at 52% 42%, transparent 32%, rgba(11, 20, 22, 0.65) 88%),
     url('art/journey.webp') center / cover no-repeat;
 }
 
 .welcome {
   width: 100%;
   max-width: 480px;
-  padding: 32px 30px 28px;
+  padding: 36px 40px 38px;
   border-radius: var(--radius-lg);
   border: 1px solid var(--line-strong);
-  background: linear-gradient(180deg, rgba(25, 39, 41, 0.92), rgba(16, 27, 29, 0.95));
+  background:
+    linear-gradient(transparent, var(--bg) 55%), var(--brocade),
+    radial-gradient(ellipse at 50% 0%, var(--panel3), var(--bg) 80%);
   box-shadow: var(--shadow), inset 0 1px 0 rgba(244, 220, 165, 0.16);
   text-align: center;
 }
@@ -1628,9 +1637,9 @@ body.map-expanded #mapWrap {
 }
 
 .coverSeal span {
-  height: 1px;
-  width: 58px;
-  background: linear-gradient(90deg, transparent, var(--gold), transparent);
+  height: 42px;
+  width: 32%;
+  background: var(--quill) center / contain no-repeat;
 }
 
 .coverSeal img {
@@ -1642,7 +1651,7 @@ body.map-expanded #mapWrap {
 #landingTitle {
   margin: 0;
   font-family: var(--serif);
-  font-size: 34px;
+  font-size: 38px;
   font-weight: 700;
   letter-spacing: 6px;
   color: var(--gold2);
@@ -1715,7 +1724,7 @@ body.map-expanded #mapWrap {
 
 #landingStats .stats-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr));
   gap: 6px 14px;
   margin-top: 8px;
 }
@@ -1723,6 +1732,9 @@ body.map-expanded #mapWrap {
 #landingStats .fac {
   margin: 2px 0;
 }
+
+#landingStats .num { white-space: nowrap; }
+#landingStats .row b, #landingStats .fac, #authHint { text-wrap: balance; }
 
 /* Character Creation Dialog */
 .creation {
@@ -1740,8 +1752,8 @@ body.map-expanded #mapWrap {
 
 .creation .kit {
   background:
-    linear-gradient(180deg, rgba(16, 27, 29, 0.16) 0%, rgba(16, 27, 29, 0.56) 100%),
-    url('art/keep.svg') 68% bottom / cover no-repeat;
+    linear-gradient(180deg, rgba(16, 27, 29, 0.18), transparent 55%, rgba(16, 27, 29, 0.5)),
+    url('art/journey.webp') right center / cover no-repeat;
   border-right: 1px solid var(--line);
   min-height: 100%;
 }
@@ -2268,6 +2280,8 @@ dialog#sheet header h2 {
 
   #region {
     font-size: 13.5px;
+    white-space: normal;
+    text-wrap: balance;
   }
 
   #vitals {
@@ -2348,9 +2362,7 @@ dialog#sheet header h2 {
   }
 
   .welcome {
-    padding: 24px 18px 20px;
-    margin-top: auto;
-    margin-bottom: auto;
+    padding: 26px 24px;
   }
 
   #landingTitle {
@@ -2367,6 +2379,7 @@ dialog#sheet header h2 {
   .creation .kit {
     height: 112px;
     min-height: 112px;
+    background-position: center, center 40%;
     border-right: 0;
     border-bottom: 1px solid var(--line);
   }
@@ -2389,6 +2402,16 @@ dialog#sheet header h2 {
   body.map-expanded #app {
     display: flex;
   }
+}
+
+@media (min-width: 350px) and (max-width: 900px) {
+  .v-grid {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: 6px 10px;
+  }
+  .v-meter { grid-column: span 2; }
+  .v-stat { grid-column: span 3; }
+  .v-head { gap: 2px; }
 }
 
 /* Narrow phones (360px - 460px) */

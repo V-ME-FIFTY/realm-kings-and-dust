@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 176 176" width="176" height="176" fill="none">
+  <!-- Nine-slice binding. The straight 16-unit spans stretch, the four engraved corners stay square. -->
+  <defs>
+    <linearGradient id="foil" x2=".85" y2=".45">
+      <stop stop-color="#a87b40"/><stop offset=".28" stop-color="#ffe5aa"/>
+      <stop offset=".55" stop-color="#c39858"/><stop offset=".8" stop-color="#f1cf87"/><stop offset="1" stop-color="#b98d50"/>
+    </linearGradient>
+    <g id="sprig" stroke-linejoin="round">
+      <path d="M7 7H80M30 11H80" stroke="#c9a569" stroke-width=".85"/>
+      <path d="M16 16C36 13 34 33 23 29C17 26 23 20 25 25M23 16C44 25 49 10 60 15" stroke="url(#foil)" stroke-width="1.45"/>
+      <path fill="url(#foil)" d="M24 15C30 13 35 15 40 18C33 19 29 16 24 15ZM32 22C45 23 43 31 52 28C46 35 39 29 37 26C37 29 38 31 41 34C33 32 35 25 32 22ZM41 21C54 13 56 21 68 16C63 23 52 22 49 21C52 22 55 24 58 23C52 28 46 21 41 21Z"/>
+      <path d="M12 11L17 8L24 11L17 14Z" fill="#edd095"/>
+      <path d="M63 11L68 9L73 11L68 13Z" fill="#e1bb76"/>
+      <circle cx="30" cy="30" r="1.4" fill="#dbb875"/>
+    </g>
+    <g id="corner">
+      <use href="#sprig"/>
+      <use href="#sprig" transform="matrix(0 1 1 0 0 0)"/>
+      <path d="M3 3L13 6L16 16L6 13Z" fill="#132324" stroke="#c5a36b"/>
+      <path d="M6 6L11 8L13 13L8 11Z" fill="url(#foil)"/>
+      <path d="M17 17Q26 17 25 25Q17 26 17 17" fill="url(#foil)"/>
+    </g>
+    <g id="edge">
+      <path d="M80 7H96M80 11H96" stroke="#c9a569" stroke-width=".85"/>
+    </g>
+  </defs>
+  <use href="#corner"/><use href="#corner" transform="translate(176 0) scale(-1 1)"/>
+  <use href="#corner" transform="translate(0 176) scale(1 -1)"/><use href="#corner" transform="rotate(180 88 88)"/>
+  <use href="#edge"/><use href="#edge" transform="rotate(90 88 88)"/>
+  <use href="#edge" transform="rotate(180 88 88)"/><use href="#edge" transform="rotate(270 88 88)"/>
+</svg>

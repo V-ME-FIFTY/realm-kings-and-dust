@@ -659,6 +659,7 @@ async function main() {
       await pageA.fill('#cName', nameA);
       await pageA.click('#cRaces button[data-race="human"]');
       await pageA.click('#cBgs button[data-bg="squire"]');
+      await snap(pageA, '01-create-desktop.png');
       await pageA.click('#cGo');
       await pageA.waitForFunction(
         (expected) => document.querySelector('#userName')?.textContent?.trim() === expected &&
@@ -669,6 +670,9 @@ async function main() {
       );
 
       // Mobile player B via ?dev=mobile_p2
+      await pageB.goto(baseUrl, { waitUntil: 'networkidle' });
+      await checkFits(pageB, '.welcome');
+      await snap(pageB, '01-landing-mobile.png');
       await pageB.goto(`${baseUrl}/?dev=mobile_p2`, { waitUntil: 'networkidle' });
       await pageB.waitForSelector('#create:not(.hidden)', { timeout: 10000 });
       await pageB.fill('#cName', nameB);
@@ -685,7 +689,8 @@ async function main() {
 
       // Verify static assets (CSS, art/*.webp, art/*.svg, battle-valley.svg) via HEAD/GET on local server
       const assetUrls = [
-        '/style.css', '/battle.css', '/companion.css',
+        '/style.css', '/battle.css', '/companion.css', '/ornaments.css',
+        '/art/binding.svg', '/art/brocade.svg', '/art/quill.svg', '/art/wind-rose.svg',
         '/art/crest.svg', '/art/journey.webp', '/art/places.webp', '/art/keep.svg',
         '/battle-valley.svg',
         '/art/pet-gemini-catgirl.svg', '/art/pet-gpt-dragon.svg', '/art/pet-deepseek-fish.svg', '/art/pet-claude-buddy.svg',
@@ -713,6 +718,8 @@ async function main() {
       await pageA.locator('#onboarding[open]').waitFor({ state: 'hidden', timeout: 3000 });
       await pageA.click('#tabBtnMe');
       await checkOnboarding(pageB, { snap });
+      await snap(pageB, '01-mobile-journey.png');
+      await snap(pageA, '01-desktop-journey.png');
       record('1.onboarding', '新手引导与无密钥开局', true, '桌面翻页、返回、跳过、重开与 Esc 关闭，手机无密钥完成');
     } catch (e) {
       record('1.onboarding', '新手引导与无密钥开局', false, e.message);
@@ -726,6 +733,15 @@ async function main() {
       const auditB = await auditLayoutAndColors(pageB, 'mobile-390');
 
       const issues = [];
+      for (const page of [pageA, pageB]) {
+        const [top, sheet] = await page.evaluate(() =>
+          ['#vitals', '#tab-me'].map(root => [...document.querySelectorAll(root + ' .bar i')]
+            .slice(0, 3).map(i => parseFloat(i.style.width))));
+        // New characters start with low hunger and fatigue, so both reserves should be high.
+        if (!(top[1] > 75 && top[2] > 85 && top[1] === sheet[1] && top[2] === sheet[2])) {
+          issues.push(`${page.viewportSize().width}px 饱食、精力条方向或同步异常：顶部 ${top}，角色 ${sheet}`);
+        }
+      }
       if (auditA.bodyFontSize < 16) issues.push(`桌面正文字号过小: ${auditA.bodyFontSize}px`);
       if (auditB.bodyFontSize < 16) issues.push(`手机正文字号过小: ${auditB.bodyFontSize}px`);
       if (auditA.minQuickH !== null && auditA.minQuickH < 40) issues.push(`桌面快捷按钮高度不足: ${auditA.minQuickH}px`);
@@ -1466,6 +1482,9 @@ async function main() {
       await pageB.locator('#tabs button[data-tab="journey"]').click();
       await sleep(150);
       const jAudit = await auditLayoutAndColors(pageB, 'mobile-360-journey');
+      await checkFits(pageB, '#vitals');
+      await checkFits(pageB, '.journalHead');
+      await snap(pageB, '06-mobile-360-journey.png');
       if (jAudit.overflow) narrowIssues.push(`360px旅途页横向溢出(${jAudit.scrollWidth}>${jAudit.innerWidth})`);
       if (jAudit.minQuickH !== null && jAudit.minQuickH < 40) narrowIssues.push(`360px快捷按钮高度不足(${jAudit.minQuickH}px)`);
 

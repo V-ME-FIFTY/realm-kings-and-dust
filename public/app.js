@@ -970,6 +970,11 @@ function bar(v, color) {
   return `<div class="bar"><i style="width:${Math.max(0, Math.min(100, v))}%;background:${color}"></i></div>`;
 }
 
+// Hunger and fatigue measure depletion. Like HP, a full meter means good condition.
+function remainingBar(depletion, color) {
+  return bar(100 - depletion, color);
+}
+
 function dirText(x1, y1, x2, y2) {
   const dx = x2 - x1;
   const dy = y2 - y1;
@@ -1038,8 +1043,8 @@ function renderVitals() {
   el.innerHTML =
     `<div class="v-grid">` +
       `<div class="v-meter"><div class="v-head"><span class="v-lbl">生命</span><span class="v-val">${p.hp}/${mh}</span></div>${bar(hpPct, hpColor)}</div>` +
-      `<div class="v-meter"><div class="v-head"><span class="v-lbl">饥饿</span><span class="v-val">${esc(p.hungerText)}</span></div>${bar(p.hunger, hungColor)}</div>` +
-      `<div class="v-meter"><div class="v-head"><span class="v-lbl">疲劳</span><span class="v-val">${esc(p.fatigueText)}</span></div>${bar(p.fatigue, fatColor)}</div>` +
+      `<div class="v-meter"><div class="v-head"><span class="v-lbl">饱食</span><span class="v-val">${esc(p.hungerText)}</span></div>${remainingBar(p.hunger, hungColor)}</div>` +
+      `<div class="v-meter"><div class="v-head"><span class="v-lbl">精力</span><span class="v-val">${esc(p.fatigueText)}</span></div>${remainingBar(p.fatigue, fatColor)}</div>` +
       `<div class="v-stat"><span class="v-lbl">钱囊</span><span class="v-val">${esc(p.goldText || fmtMoney(p.gold))}</span></div>` +
       `<div class="v-stat"><span class="v-lbl">负重</span><span class="v-val${p.load > p.cap ? ' over' : ''}">${p.load}/${p.cap}</span></div>` +
     `</div>` +
@@ -1386,8 +1391,8 @@ function renderMe() {
   const hpPct = (p.hp / mh) * 100;
   h += `<div class="sec">身体与行囊</div>`;
   h += `<div class="row"><span>生命</span><span class="num">${p.hp}/${mh}</span></div>${bar(hpPct, hpPct > 50 ? 'var(--green)' : hpPct > 25 ? 'var(--amber)' : 'var(--red)')}`;
-  h += `<div class="row" style="margin-top:6px"><span>饥饿</span><span>${esc(p.hungerText)}</span></div>${bar(p.hunger, p.hunger >= 80 ? 'var(--red)' : 'var(--amber)')}`;
-  h += `<div class="row" style="margin-top:6px"><span>疲劳</span><span>${esc(p.fatigueText)}</span></div>${bar(p.fatigue, p.fatigue >= 80 ? 'var(--red)' : 'var(--sky)')}`;
+  h += `<div class="row" style="margin-top:6px"><span>饱食</span><span>${esc(p.hungerText)}</span></div>${remainingBar(p.hunger, p.hunger >= 80 ? 'var(--red)' : 'var(--amber)')}`;
+  h += `<div class="row" style="margin-top:6px"><span>精力</span><span>${esc(p.fatigueText)}</span></div>${remainingBar(p.fatigue, p.fatigue >= 80 ? 'var(--red)' : 'var(--sky)')}`;
   h += `<div class="row" style="margin-top:8px"><span>钱囊</span><b class="num" style="color:var(--gold2)">${esc(p.goldText || fmtMoney(p.gold))}</b></div>`;
   h += `<div class="row"><span>负重 <b class="num">${p.load}/${p.cap}</b></span><span class="dim num">战力 ${p.power ?? '—'} · 护甲 ${p.armor ?? 0}</span></div>`;
 

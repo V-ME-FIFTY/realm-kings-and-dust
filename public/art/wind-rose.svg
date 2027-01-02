@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-42 -42 84 84" fill="none" stroke="#e1bb76">
+  <defs>
+    <g id="point" stroke-linejoin="round">
+      <path d="M-6 0L0 -38L6 0Z" fill="#132324"/>
+      <path d="M-6 0L0 -38V0Z" fill="#f4dca5" stroke="none"/>
+      <path d="M-5 -6L-18 -18L-6 -5" fill="#c79759"/>
+    </g>
+  </defs>
+  <circle r="29" fill="#101b1d" fill-opacity=".72"/>
+  <circle r="26" stroke-width="3" stroke-dasharray="1 4.105"/>
+  <circle r="23"/><circle r="15" stroke-width=".75"/>
+  <use href="#point"/><use href="#point" transform="rotate(90)"/>
+  <use href="#point" transform="rotate(180)"/><use href="#point" transform="rotate(270)"/>
+  <circle r="6.5" fill="#101b1d"/><circle r="3" fill="#e1bb76"/>
+</svg>

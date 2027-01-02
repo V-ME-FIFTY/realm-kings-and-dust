@@ -1,0 +1,232 @@
+/* 金属包角与卷叶。装饰层不参与排版和点击，地图与小窗口共用同一张九宫格。 */
+:root {
+  --quill: url("art/quill.svg");
+  --brocade: url("art/brocade.svg");
+  --binding: url("art/binding.svg") 80;
+  --engraving: linear-gradient(90deg, transparent, var(--line-strong) 24%, var(--gold), var(--line-strong) 76%, transparent);
+  --inlay: inset 0 1px 0 var(--gold-soft), inset 0 -2px 0 rgba(0, 0, 0, .18);
+}
+
+.welcome, .creation, .bt-stage, .cmp-head, .journalHead, .k-narr, .sec {
+  position: relative;
+}
+
+.welcome, .creation, .bt-stage, dialog#sheet, #onboarding {
+  border-radius: var(--radius-sm);
+  border-color: var(--line-strong);
+}
+
+.welcome::after, .creation::after, .bt-stage::after, .cmp-head::after,
+dialog#sheet::after, #onboarding::after, #mapWrap::after, #scene::before {
+  content: "";
+  position: absolute;
+  pointer-events: none;
+  inset: 0;
+  z-index: 2;
+  border-image: var(--binding) / var(--corner, 36px);
+  opacity: .78;
+}
+
+.welcome::after {
+  --corner: 80px;
+  opacity: 1;
+}
+
+.coverSeal span:last-child, .clock::after, .journalHead h2::after {
+  transform: scaleX(-1);
+}
+
+#landingTitle, #place, .brand h1 {
+  text-shadow: 0 2px 3px var(--bg-deep);
+}
+
+#landingStats {
+  background: linear-gradient(110deg, var(--bg-deep), rgba(16, 27, 29, .9));
+  border-color: var(--line-strong);
+  border-radius: var(--radius-sm);
+}
+
+#landingStats .sw {
+  border-radius: 0;
+  clip-path: polygon(0 0, 100% 0, 100% 68%, 50% 100%, 0 68%);
+}
+
+#btnEnter, #cGo, #sendBtn, #onboarding .primary {
+  outline: 1px solid rgba(71, 43, 16, .46);
+  outline-offset: -4px;
+  border-radius: var(--radius-sm);
+  box-shadow: inset 0 1px var(--gold2), 0 2px 6px var(--bg-deep);
+}
+
+#btnEnter:focus-visible, #cGo:focus-visible, #sendBtn:focus-visible, #onboarding .primary:focus-visible {
+  outline: 2px solid var(--gold2);
+  outline-offset: 2px;
+}
+
+#btnEnter::before, #btnEnter::after, #cGo::before, #cGo::after {
+  content: "";
+  width: 32px;
+  height: 10px;
+  margin-inline: 6px;
+  background: currentColor;
+  opacity: .75;
+  clip-path: polygon(0 50%, 72% 41%, 84% 0, 100% 50%, 84% 100%, 72% 59%);
+}
+
+#btnEnter::after, #cGo::after { transform: scaleX(-1); }
+
+/* 页眉和地图 */
+#top, .bt-topbar, dialog#sheet header {
+  background: var(--brocade) center, linear-gradient(var(--panel2), var(--bg-deep));
+  border-bottom-color: var(--line-strong);
+}
+
+.clock::before, .clock::after, .journalHead h2::after {
+  content: "";
+  height: 24px;
+  width: 84px;
+  background: var(--quill) center / contain no-repeat;
+  opacity: .82;
+}
+
+.clock { color: var(--gold2); }
+
+#mapWrap { --corner: 34px; }
+#scene {
+  --corner: 39px;
+  padding-inline: 32px;
+  border-bottom-color: var(--line-strong);
+}
+#region { color: var(--text); text-shadow: 0 1px 3px var(--bg-deep); }
+#look { background: var(--bg); }
+
+#mapWrap::before {
+  content: "";
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  width: 54px;
+  aspect-ratio: 1;
+  pointer-events: none;
+  background: url("art/wind-rose.svg") center / contain no-repeat;
+  filter: drop-shadow(0 1px 2px var(--bg-deep));
+  opacity: .84;
+}
+
+#mapWrap:has(#map:hover)::before { opacity: .25; }
+
+#mapCtl { top: 12px; right: 12px; }
+#mNear { left: 12px; bottom: 12px; }
+#mExpand { right: 12px; bottom: 12px; }
+
+/* 见闻与手册。纹理在标题处收住，长文本保留干净底色。 */
+.journalHead {
+  background: linear-gradient(90deg, var(--panel2), transparent 72%), var(--bg);
+}
+
+.journalHead h2 {
+  font-size: 18px;
+  color: var(--gold2);
+  letter-spacing: 2px;
+}
+
+.journalHead h2::after { width: 110px; }
+
+.journalHead::after, .sec::after, .cmp-head::before, .bt-topbar::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 -1px;
+  height: 1px;
+  pointer-events: none;
+  background: var(--engraving);
+}
+
+.bt-topbar { position: relative; }
+.sec, .bt-sec-title, .guide-sec b { font-size: 17px; }
+.sec::after {
+  background: linear-gradient(90deg, var(--gold), var(--line) 52%, transparent);
+}
+
+.k-narr {
+  border-color: var(--line-strong);
+  background: linear-gradient(105deg, var(--gold-soft), transparent);
+}
+
+.k-narr::before, .k-narr::after {
+  content: "";
+  position: absolute;
+  width: 6px;
+  height: 6px;
+  left: -4px;
+  background: var(--gold);
+  transform: rotate(45deg);
+  pointer-events: none;
+}
+.k-narr::before { top: 0; }
+.k-narr::after { bottom: 0; }
+
+#quick, #cmdForm {
+  background: var(--bg-deep);
+  border-top-color: var(--line-strong);
+}
+
+#quick .btn:not(.ctx-hi), .mapBtn, .tool, .panel-switch [aria-pressed="true"] {
+  box-shadow: var(--inlay);
+}
+
+#tabs button.on {
+  background: linear-gradient(transparent, var(--gold-tint));
+}
+
+#tabs button.on::after {
+  content: "";
+  position: absolute;
+  bottom: 0;
+  height: 6px;
+  width: 14px;
+  left: calc(50% - 7px);
+  background: var(--gold);
+  clip-path: polygon(0 100%, 50% 0, 100% 100%);
+}
+
+#panel {
+  background: linear-gradient(165deg, var(--panel2), var(--panel) 50%, var(--bg));
+}
+
+.card-item.highlight, .bt-arena {
+  box-shadow: inset 0 0 0 3px var(--bg), inset 0 0 0 4px var(--line);
+}
+
+.cmp-head { --corner: 30px; }
+.cmp-avatar { background-image: var(--brocade); }
+
+@media (max-width: 1150px) {
+  .clock::before, .clock::after { display: none; }
+}
+
+@media (max-width: 900px) {
+  .welcome::after { --corner: 53px; }
+  #scene, #mapWrap, .creation, .bt-stage, .cmp-head, dialog#sheet, #onboarding { --corner: 27px; }
+  #scene { padding-inline: 20px; }
+  .bt-stage, .cmp-head { --corner: 22px; }
+  #scene::after {
+    background: linear-gradient(90deg, var(--bg-deep), rgba(11, 20, 22, .78) 40%, rgba(11, 20, 22, .24)),
+      linear-gradient(transparent 35%, rgba(11, 20, 22, .68));
+  }
+  #mapWrap::before { width: 40px; }
+  .journalHead h2 { font-size: 17px; }
+  .journalHead h2::after { width: 18vw; max-width: 84px; }
+  #log { font-size: 17px; }
+  #tabs button.on { background: linear-gradient(var(--gold-tint), transparent); }
+  #tabs button.on::after { top: 0; bottom: auto; transform: rotate(180deg); }
+}
+
+@media (max-width: 460px) {
+  .journalHead:has(#lastEntry:not([hidden])) h2::after { display: none; }
+}
+
+@media (forced-colors: active) {
+  .welcome::after, .creation::after, .bt-stage::after, .cmp-head::after,
+  dialog#sheet::after, #onboarding::after, #mapWrap::after, #scene::before,
+  #mapWrap::before { display: none; }
+}
